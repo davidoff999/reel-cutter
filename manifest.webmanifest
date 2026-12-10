@@ -1,0 +1,25 @@
+{
+  "name": "Reel cutter",
+  "short_name": "Reel cutter",
+  "description": "Turn one long video into many short social-media reels: on-device transcription, Claude picks the moments, smart framing, word-by-word captions, silence and filler removal.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ecebe7",
+  "theme_color": "#141414",
+  "lang": "en",
+  "categories": ["productivity", "multimedia", "video"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "docs/screenshot.jpg", "sizes": "1360x940", "type": "image/jpeg", "form_factor": "wide", "label": "The source video and timeline, with the 9:16 reel previewed in a phone" }
+  ],
+  "file_handlers": [
+    { "action": "./", "accept": { "video/*": [".mp4", ".mov", ".m4v", ".webm", ".mkv"] } }
+  ],
+  "launch_handler": { "client_mode": "focus-existing" }
+}

@@ -22,9 +22,13 @@ Drop in a talk, podcast, interview, course or vlog. Reel cutter transcribes the 
 
 ## Use it
 
-Reel cutter is a static web page; there is nothing to install and no server.
+**Online:** <https://davidoff999.github.io/reel-cutter/>
 
-**Online:** turn on GitHub Pages for this repository (Settings → Pages → Deploy from branch → `main` / root) and open the link it gives you.
+Reel cutter is a static web page: no server, no account.
+
+### Install it as an app
+
+In Chrome or Edge, open the link above and click **Install the app** at the top of the page, or the install icon in the address bar. Reel cutter then opens in its own window, has an icon in your Start menu or Dock, works offline once the speech model has been downloaded, and can open videos straight from your file manager ("Open with → Reel cutter").
 
 **On your computer:** the page must be served over http, because the speech model runs in a web worker. In this folder, run either:
 
@@ -41,6 +45,15 @@ then open <http://localhost:8000>.
 To let Claude pick the reels, paste an Anthropic API key into the settings. Get one at [console.anthropic.com](https://console.anthropic.com). The key is stored only in your browser (`localStorage`) and sent only to `api.anthropic.com`. Choose Sonnet (recommended), Opus (best, slower) or Haiku (fastest, cheapest). Each time Claude picks reels, the transcript is sent once; see [Anthropic's pricing](https://www.anthropic.com/pricing) for what that costs.
 
 Without a key, everything else works and reels are picked from movement and sound.
+
+## Publish your own copy
+
+1. **GitHub Pages:** in your fork, go to Settings → Pages, choose **Deploy from a branch**, branch `main`, folder `/ (root)`, and save. The site appears at `https://<your-user>.github.io/reel-cutter/` after a minute.
+2. **Microsoft Store (optional):** the app is a Progressive Web App, so it can be packaged as MSIX for free:
+   1. Create a free developer account in [Partner Center](https://partner.microsoft.com/dashboard) and reserve the app name (Apps and games → New product → MSIX or PWA app).
+   2. Copy the Package ID, Publisher ID and Publisher display name from Product management → Product identity.
+   3. Open [PWABuilder](https://www.pwabuilder.com), enter your GitHub Pages address, choose **Package for stores → Windows**, paste those three values and download the package.
+   4. Submit the `.msixbundle` in Partner Center. The Store signs and hosts it, so users get no security warnings.
 
 ## How it works
 
@@ -61,7 +74,7 @@ Tested in recent **Chrome** on a computer, and it should work the same in **Edge
 
 ## Contributing
 
-Issues and pull requests are welcome. The whole app is two files: `index.html` (interface, analysis, Claude, rendering) and `asr-worker.js` (speech recognition).
+Issues and pull requests are welcome. The app is `index.html` (interface, analysis, Claude, rendering) and `asr-worker.js` (speech recognition), plus `manifest.webmanifest`, `sw.js` (offline cache) and `icons/` for installing it.
 
 ## Licence
 

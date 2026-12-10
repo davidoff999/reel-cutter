@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Reel cutter</title>
 <meta name="description" content="Turn one long video into many vertical reels: on-device transcription, Claude picks the moments, smart crop, captions, silence and filler removal. Free software (AGPL-3.0).">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#141414"><link rel="icon" type="image/png" href="icons/favicon-64.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Inter:wght@400;500;600&family=Noto+Sans+Hebrew:wght@600;800&family=Rubik:wght@600;800&family=Assistant:wght@600;800&family=Heebo:wght@600;800&family=Secular+One&family=Varela+Round&family=Frank+Ruhl+Libre:wght@600;900&display=swap" rel="stylesheet">
 <style>
 /* VOICE: a confident editing-suite tool, crisp and quiet
@@ -24,8 +25,8 @@ button,select,input,textarea{font:inherit;color:inherit}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style></head><body>
 
-<style>.hd{padding-bottom:0;max-width:1320px;margin:auto}.hd h1{font-size:clamp(32px,5vw,48px)}.hd h1 i{display:inline-block;width:.42em;height:.42em;border-radius:50%;background:var(--red);margin-right:.25em;vertical-align:.12em}.hd p{max-width:72ch;color:var(--mut);margin:.6em 0 0}</style>
-<header class="band hd"><h1><i></i>Reel cutter</h1>
+<style>.hd{padding-bottom:0;max-width:1320px;margin:auto}.hdr{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between}.hd h1{font-size:clamp(32px,5vw,48px)}.hd h1 i{display:inline-block;width:.42em;height:.42em;border-radius:50%;background:var(--red);margin-right:.25em;vertical-align:.12em}.hd p{max-width:72ch;color:var(--mut);margin:.6em 0 0}</style>
+<header class="band hd"><div class="hdr"><h1><i></i>Reel cutter</h1><button class="btn" id="inst" hidden>Install the app</button></div>
 <p>Drop in one long video and get as many separate 9:16 reels as it holds. The speech is transcribed on this computer, in the language it is spoken in. Claude reads the transcript and finds every self-contained moment worth posting, each with a hook title and a ready-to-post caption. The video itself is never uploaded; only the transcript text is sent to Claude, with your own Anthropic API key.</p></header>
 
 <style>
@@ -844,6 +845,13 @@ try{const v=JSON.parse(localStorage.getItem('rc-caps')||'null');if(v&&typeof v==
 loadFont();
 $('crs').onclick=()=>{setCaps(CDEF);saveCaps();loadFont();buildCaps()};
 renderList();
+// installable app: offline cache, an install button, and opening videos from the file manager
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+let installEv=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e;$('inst').hidden=false});
+window.addEventListener('appinstalled',()=>{installEv=null;$('inst').hidden=true});
+$('inst').onclick=async()=>{if(!installEv)return;installEv.prompt();try{await installEv.userChoice}catch(e){}installEv=null;$('inst').hidden=true};
+if('launchQueue' in window)window.launchQueue.setConsumer(async p=>{if(p.files&&p.files.length){try{load(await p.files[0].getFile())}catch(e){}}});
 }
 </script>
 </body></html>
