@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<!-- Reel cutter · Copyright (C) 2026 David · Licensed under the GNU AGPL v3.0 or later. Source: https://github.com/davidoff999/reel-cutter -->
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reel cutter</title>
+<meta name="description" content="Turn one long video into many vertical reels: on-device transcription, Claude picks the moments, smart crop, captions, silence and filler removal. Free software (AGPL-3.0).">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Inter:wght@400;500;600&family=Noto+Sans+Hebrew:wght@600;800&family=Rubik:wght@600;800&family=Assistant:wght@600;800&family=Heebo:wght@600;800&family=Secular+One&family=Varela+Round&family=Frank+Ruhl+Libre:wght@600;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a confident editing-suite tool, crisp and quiet
+   IDEA: a splicing bench: the long source strip on the left, a rack of finished phone-shaped reels coming off it
+   PICTURE: the live 9:16 phone frame, plus a timeline with numbered red splice marks for every reel
+   COLOUR and TYPE: graphite/white ground, REC red accent, deep ink; Archivo 800 + Inter
+   LAYOUT: two-column bench (source, timeline, scan | phone, export), reel cards and transcript below */
+:root{color-scheme:light dark;--bg:light-dark(#ecebe7,#111214);--pn:light-dark(#fff,#1c1d20);--ink:light-dark(#141414,#f1f1ee);--mut:light-dark(#5f5f5a,#9d9d97);--ln:light-dark(#d9d8d2,#2e2f33);--red:#ff3b30;--redt:light-dark(#cf241a,#ff6158)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Archivo,Inter,sans-serif;font-weight:800;margin:0;line-height:1.05;text-wrap:balance}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+button,select,input,textarea{font:inherit;color:inherit}
+.btn,.mb button,.seg label,select{min-height:44px;border:1px solid var(--ln);background:var(--pn);border-radius:10px;padding:0 14px;cursor:pointer}
+.btn.pri{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}.btn:disabled,.mb button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>.hd{padding-bottom:0;max-width:1320px;margin:auto}.hd h1{font-size:clamp(32px,5vw,48px)}.hd h1 i{display:inline-block;width:.42em;height:.42em;border-radius:50%;background:var(--red);margin-right:.25em;vertical-align:.12em}.hd p{max-width:72ch;color:var(--mut);margin:.6em 0 0}</style>
+<header class="band hd"><h1><i></i>Reel cutter</h1>
+<p>Drop in one long video and get as many separate 9:16 reels as it holds. The speech is transcribed on this computer, in the language it is spoken in. Claude reads the transcript and finds every self-contained moment worth posting, each with a hook title and a ready-to-post caption. The video itself is never uploaded; only the transcript text is sent to Claude, with your own Anthropic API key.</p></header>
+
+<style>
+.wk{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;max-width:1320px;margin:auto;align-items:start}
+.col{display:grid;gap:16px}
+.card{background:var(--pn);border:1px solid var(--ln);border-radius:16px;padding:16px}
+.drop{position:relative;aspect-ratio:16/9;background:#000;border-radius:16px;overflow:hidden;border:2px dashed transparent}
+.drop.ov{border-color:var(--red)}.drop video{width:100%;height:100%;display:block;background:#000}
+.dz{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;color:#e9e9e6;text-align:center;padding:16px;background:repeating-linear-gradient(90deg,#16171a 0 22px,#1d1e22 22px 44px)}
+.dz b{font:800 clamp(22px,3vw,30px)/1.1 Archivo,sans-serif}.dz small{color:#9d9d97}.dz svg{width:56px;height:56px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;color:var(--mut);font-size:14px}.meta label{color:var(--redt);cursor:pointer;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+h2{font-size:20px}.lg{font-size:13px;color:var(--mut)}.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:-1px}
+.fig{position:relative}.fig>canvas{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}.tl{height:110px;margin-top:10px}
+.set{display:grid;gap:16px}.set fieldset{border:0;margin:0;padding:0;display:grid;gap:6px}.set legend,.ph .lb,.fl{font-size:13px;font-weight:600;color:var(--mut);padding:0;margin-bottom:6px;display:block}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg input{position:absolute;opacity:0;pointer-events:none}.seg label{display:inline-flex;align-items:center;font-size:15px}
+.seg label:has(input:checked){background:var(--ink);color:var(--bg);border-color:var(--ink)}.seg label:has(input:focus-visible){outline:3px solid var(--red);outline-offset:2px}
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.rg{display:grid;grid-template-columns:5.5em minmax(0,1fr);align-items:center;gap:8px;font-size:15px}.rg input{accent-color:var(--red);height:32px}
+.tx{width:100%;min-height:44px;border:1px solid var(--ln);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px}select.tx{padding:0 10px}
+.ai{border:1px solid var(--ln);border-radius:12px;padding:12px;display:grid;gap:12px;background:var(--bg)}
+.hint{margin:0;font-size:13px;color:var(--mut)}
+.prog{height:6px;border-radius:3px;background:var(--ln);overflow:hidden}.prog i{display:block;height:100%;width:0;background:var(--red);transition:width .2s}
+.st{margin:0;font-size:14px;color:var(--mut);min-height:1.4em}
+.pl{display:grid;grid-template-columns:4.5em minmax(0,1fr);gap:4px 10px;align-items:center;font-size:13px;color:var(--mut)}
+</style>
+<main class="band wk">
+<section class="col">
+  <div class="drop" id="drop">
+    <video id="sv" controls playsinline hidden></video>
+    <div class="dz" id="dz"><svg viewBox="0 0 56 56" fill="none" aria-hidden="true"><rect x="4" y="10" width="48" height="36" rx="6" stroke="#ff3b30" stroke-width="3"/><path d="M23 20v16l13-8z" fill="#ff3b30"/></svg>
+      <b>Drop a video here</b><label class="btn pri" style="display:inline-flex;align-items:center">Choose a video<input type="file" id="fi" accept="video/*" hidden></label><small>Talks, podcasts, interviews, vlogs, courses.</small></div>
+  </div>
+  <div class="meta"><span id="meta">No video loaded</span><label id="chg" hidden>Change video<input type="file" id="fi2" accept="video/*" hidden></label></div>
+  <div class="card">
+    <div class="row"><h2>Timeline</h2><span class="lg"><i style="background:var(--ink);opacity:.5"></i>Energy<i style="background:var(--red)"></i>Reels (numbered)<i style="background:var(--mut);width:2px"></i>Scene changes</span></div>
+    <div class="fig tl"><canvas id="tl" aria-label="Video timeline; click to jump"></canvas></div>
+  </div>
+  <div class="card set">
+    <fieldset><legend>Who finds the reels</legend><div class="seg"><label id="pkcl"><input type="radio" name="pk" value="claude" checked>Claude reads the speech</label><label><input type="radio" name="pk" value="signals">Energy signals only</label></div></fieldset>
+    <div class="ai" id="aibox">
+      <div class="g2">
+        <div><label class="fl" for="akey">Anthropic API key, for Claude</label><input class="tx" id="akey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></div>
+        <div><label class="fl" for="cm">Claude model</label><select class="tx" id="cm"><option value="claude-sonnet-5-5">Sonnet 5.5 (recommended)</option><option value="claude-opus-5-5">Opus 5.5 (best, slower)</option><option value="claude-haiku-5-5">Haiku 5.5 (fastest, cheapest)</option></select></div>
+      </div>
+      <p class="hint" id="keyh">Get a key at console.anthropic.com. It is kept only in this browser and sent only to Anthropic. Without a key, reels are picked from movement and sound.</p>
+      <label class="ck"><input type="checkbox" id="asr" checked>Transcribe the speech, for captions and so Claude can choose</label>
+      <div class="g2">
+        <div><label class="fl" for="lang">Spoken language</label><select class="tx" id="lang"><option value="auto">Detect automatically</option><option value="fr">French</option><option value="en">English</option><option value="he">Hebrew</option><option value="es">Spanish</option><option value="de">German</option><option value="it">Italian</option><option value="pt">Portuguese</option><option value="ar">Arabic</option><option value="ru">Russian</option></select></div>
+        <div><label class="fl" for="focus">Anything Claude should look for? <span style="font-weight:400">(optional)</span></label><input class="tx" id="focus" maxlength="200" placeholder="e.g. practical tips, funny stories, strong opinions"></div>
+      </div>
+      <p class="hint">The first scan downloads an 80 MB speech model into this page. Transcribing runs on your computer, alongside the frame scan, and takes about as long as the video.</p>
+    </div>
+    <div class="g2">
+      <fieldset><legend>Length of each reel</legend><div class="seg"><label><input type="radio" name="rl" value="15-30">15–30 s</label><label><input type="radio" name="rl" value="20-45" checked>20–45 s</label><label><input type="radio" name="rl" value="30-60">30–60 s</label><label><input type="radio" name="rl" value="45-90">45–90 s</label></div></fieldset>
+      <fieldset><legend>How many reels</legend><div class="seg"><label><input type="radio" name="hm" value="0" checked>Every good one</label><label><input type="radio" name="hm" value="3">Best 3</label><label><input type="radio" name="hm" value="5">Best 5</label><label><input type="radio" name="hm" value="10">Best 10</label></div></fieldset>
+    </div>
+    <details><summary class="fl" style="cursor:pointer;display:list-item">Energy signals (for the timeline, and as hints for Claude)</summary>
+      <div style="display:grid;gap:4px;margin-top:8px"><div class="rg"><span>Movement</span><input type="range" id="wm" min="0" max="100" value="60"></div>
+      <div class="rg"><span>Sound</span><input type="range" id="wa" min="0" max="100" value="70"></div>
+      <div class="rg"><span>Colour</span><input type="range" id="wc" min="0" max="100" value="25"></div></div></details>
+    <button class="btn pri" id="go" disabled>Scan and find the reels</button>
+    <div class="pl"><span>Frames</span><div class="prog" id="ap"><i></i></div><span id="spl">Speech</span><div class="prog" id="sp"><i></i></div></div>
+    <p class="st" id="as" aria-live="polite">Load a video to start.</p>
+    <div class="row" id="cbox" hidden><p class="st" id="cs" aria-live="polite" style="flex:1"></p><button class="btn" id="ask">Ask Claude again</button><button class="btn" id="cstop" hidden>Stop</button></div>
+  </div>
+</section>
+
+<style>
+.ph{position:sticky;top:12px}
+.srb{border-top:1px solid var(--ln);border-bottom:1px solid var(--ln);padding:8px 0;margin:6px 0}.srw{display:grid;gap:6px;margin:4px 0 0 26px}.srb:not(:has(#sr:checked)) .srw{display:none}
+.cs summary{cursor:pointer;font-weight:600;font-size:14px;min-height:32px;display:list-item}.cg{display:grid;gap:10px;margin:6px 0 8px}
+.seg.sm label{min-height:40px;font-size:14px;padding:0 10px}.cl{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:14px}.cl label{display:flex;gap:6px;align-items:center}
+.cl input{width:44px;height:36px;border:1px solid var(--ln);border-radius:8px;padding:2px;background:var(--pn);cursor:pointer}.cl .btn{min-height:36px;font-size:14px}
+.pvt{justify-content:center}.pvt label{min-height:36px;font-size:14px;padding:0 10px}
+.fmts{display:grid;gap:6px}.fmts label{display:grid;grid-template-columns:20px 34px minmax(0,1fr);gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--ln);border-radius:10px;cursor:pointer}
+.fmts label:has(input:checked){border-color:var(--ink)}.fmts input{width:18px;height:18px;accent-color:var(--red)}.fmts i{display:block;border:2px solid currentColor;border-radius:3px;justify-self:center}
+.fmts b{display:block;font-size:15px}.fmts small{display:block;font-size:12px;color:var(--mut);line-height:1.35}
+.phone{position:relative;width:min(100%,300px);margin:0 auto;aspect-ratio:9/16;border-radius:34px;background:#0b0b0c;padding:10px;box-shadow:0 1px 0 #ffffff22 inset,0 24px 48px -20px #0008}
+.phone canvas{width:100%;height:100%;display:block;border-radius:26px;background:#000}
+.pe{position:absolute;inset:10px;border-radius:26px;display:grid;place-content:center;text-align:center;color:#9d9d97;font-size:14px;padding:24px}
+.ph .card{display:grid;gap:12px}
+.ck{display:flex;gap:8px;align-items:center;font-size:15px;min-height:32px}.ck input{width:18px;height:18px;accent-color:var(--red);flex:none}
+.res{display:grid;gap:10px}.ro{display:grid;grid-template-columns:60px minmax(0,1fr);gap:10px;align-items:center}.ro video{width:60px;max-height:107px;background:#000;border-radius:8px;object-fit:contain;justify-self:center}
+.ro div{display:grid;gap:4px;font-size:14px}.ro span{color:var(--mut)}.ro b{overflow-wrap:anywhere}.ro .btn{min-height:36px}
+</style>
+<aside class="col ph">
+  <div class="seg pvt" id="pvt" role="radiogroup" aria-label="Preview format"></div>
+  <div class="phone" id="phone"><canvas id="pc" width="540" height="960"></canvas><div class="pe" id="pe">Press ▶ on a reel to preview it here</div></div>
+  <div class="card">
+    <div><div class="lb">Framing</div><div class="seg"><label><input type="radio" name="fm" value="smart" checked>Follow action</label><label><input type="radio" name="fm" value="center">Centre</label><label><input type="radio" name="fm" value="blur">Fit + blur</label></div></div>
+    <div><label class="ck"><input type="checkbox" id="cp" checked>Captions, word by word</label>
+      <details class="cs" open><summary>Caption style</summary><div class="cg">
+        <div><div class="lb">Look</div><div class="seg sm"><label><input type="radio" name="cst" value="pop" checked>Pop</label><label><input type="radio" name="cst" value="box">Box</label><label><input type="radio" name="cst" value="minimal">Minimal</label><label><input type="radio" name="cst" value="highlight">Highlight</label></div></div>
+        <div><div class="lb">Position</div><div class="seg sm"><label><input type="radio" name="cpos" value="top">Top</label><label><input type="radio" name="cpos" value="middle">Middle</label><label><input type="radio" name="cpos" value="bottom" checked>Bottom</label></div></div>
+        <div><div class="lb">Size</div><div class="seg sm"><label><input type="radio" name="csz" value="s">Small</label><label><input type="radio" name="csz" value="m" checked>Medium</label><label><input type="radio" name="csz" value="l">Large</label></div></div>
+        <div><div class="lb">Words on screen</div><div class="seg sm"><label><input type="radio" name="cwd" value="1">1</label><label><input type="radio" name="cwd" value="2">2</label><label><input type="radio" name="cwd" value="3">3</label><label><input type="radio" name="cwd" value="4" checked>4</label><label><input type="radio" name="cwd" value="99">Sentence</label></div></div>
+        <div class="cl"><label>Text <input type="color" id="ctc" value="#ffffff"></label><label>Highlight <input type="color" id="chc" value="#ffd60a"></label><button class="btn" id="crs" type="button">Reset</button></div>
+        <div><label class="lb" for="cft">Font, also used for titles</label><select class="tx" id="cft"><option value="Archivo">Archivo (bold, modern)</option><option value="Heebo">Heebo (clean)</option><option value="Rubik">Rubik (rounded)</option><option value="Assistant">Assistant (friendly)</option><option value="Noto Sans Hebrew">Noto Sans (neutral)</option><option value="Secular One">Secular One (punchy)</option><option value="Varela Round">Varela Round (soft)</option><option value="Frank Ruhl Libre">Frank Ruhl Libre (serif)</option></select></div>
+        <p class="hint">Pause the video to see a sample caption in the preview.</p>
+      </div></details>
+      <div class="srb"><label class="ck"><input type="checkbox" id="sr">Remove silences (jump cuts)</label>
+        <div class="srw"><div class="lb">Cut pauses longer than</div><div class="seg sm"><label><input type="radio" name="srl" value="0.3">0.3 s</label><label><input type="radio" name="srl" value="0.5" checked>0.5 s</label><label><input type="radio" name="srl" value="0.8">0.8 s</label><label><input type="radio" name="srl" value="1.2">1.2 s</label></div>
+        <p class="hint" id="srh">Pauses are found from the soundtrack. A tenth of a second is kept on each side so words are not clipped. Reel cards show the shorter length.</p></div></div>
+      <div class="srb" style="border-top:0;margin-top:-6px"><label class="ck"><input type="checkbox" id="fl">Remove filler words (euh, um, uh, hmm, אה…)</label>
+        <p class="hint" style="margin-left:26px">Uses the transcript. To cut any other word, a false start or a stumble, switch the transcript to “Cut words” and click it.</p></div>
+      <label class="ck"><input type="checkbox" id="ti" checked>Each reel’s title on screen</label><label class="ck"><input type="checkbox" id="fd" checked>Fade in and out</label><label class="ck"><input type="checkbox" id="pb" checked>Progress bar along the bottom</label></div>
+    <div><div class="lb">Export formats <span style="font-weight:400">(each is its own file, all made in one pass)</span></div><div class="fmts" id="fmts"></div></div>
+    <div><div class="lb">Quality</div><div class="seg"><label><input type="radio" name="rs" value="1080" checked>Full HD</label><label><input type="radio" name="rs" value="720">Smaller files (720p)</label></div></div>
+    <button class="btn pri" id="rn" disabled>Render all selected reels</button><button class="btn" id="cx" hidden>Stop rendering</button>
+    <div class="prog" id="rp"><i></i></div><p class="st" id="rs">Each reel becomes its own video file. Rendering plays in real time, so keep this tab open and visible.</p>
+    <button class="btn" id="sall" hidden>Download all videos</button>
+    <div class="res" id="res"></div>
+  </div>
+</aside>
+</main>
+
+<style>
+.mo{max-width:1320px;margin:auto;padding-top:0}.mo .row>div{display:flex;gap:8px;flex-wrap:wrap}#tot{font:500 15px Inter,sans-serif;color:var(--mut);margin-left:8px}
+.ml{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px;margin-top:14px}
+.mc{display:grid;grid-template-columns:80px minmax(0,1fr);gap:12px;background:var(--pn);border:1px solid var(--ln);border-radius:14px;padding:12px}.mc.off{opacity:.55}.mc.cur{border-color:var(--red)}
+.mc img{width:80px;aspect-ratio:9/16;object-fit:cover;border-radius:8px;background:#000}
+.mi{display:grid;gap:8px;align-content:start}.mt{display:flex;gap:8px;align-items:center}.mt b{font:800 18px Archivo,sans-serif;flex:none}
+.mt input[type=text]{flex:1;min-height:40px;border:1px solid transparent;border-radius:8px;padding:0 8px;background:var(--bg);font-weight:600;font-size:16px}.mt input[type=text]:hover{border-color:var(--ln)}
+.tm{font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
+.why{margin:0;font-size:14px;font-weight:600}.why:empty{display:none}.say{margin:0;font-size:13px;color:var(--mut);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.say:empty{display:none}
+.post{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;background:var(--bg);border-radius:8px;padding:8px 10px;font-size:13px}.post p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.post button{min-height:32px;font-size:13px}
+.sb{height:5px;border-radius:3px;background:var(--ln)}.sb i{display:block;height:100%;border-radius:3px;background:var(--red)}
+.mb{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}.mb button{min-height:36px;min-width:36px;padding:0 10px;font-size:14px}.nud{display:inline-flex;gap:3px;align-items:center;color:var(--mut)}.nud button{color:var(--ink);font-weight:600}
+.empty{color:var(--mut);margin:0;grid-column:1/-1}
+.trw{margin-top:20px;background:var(--pn);border:1px solid var(--ln);border-radius:14px;padding:12px 16px}.trw summary{cursor:pointer;font-weight:600;min-height:32px;display:list-item}
+.tr{max-height:460px;overflow:auto;display:grid;gap:2px;margin-top:8px}.trl{display:grid;grid-template-columns:5em minmax(0,1fr) auto;gap:6px;padding:2px 4px;border-radius:8px;align-items:start}.trl.in{box-shadow:inset 3px 0 var(--red)}.trl.sel{background:light-dark(#fff0ef,#2a1817)}
+.ta{display:flex;gap:4px;padding-top:3px;opacity:0}.trl:hover .ta,.trl:focus-within .ta{opacity:1}@media(hover:none){.ta{opacity:1}}
+.ta button{border:1px solid var(--ln);background:var(--pn);border-radius:8px;min-height:32px;padding:0 10px;font-size:13px;cursor:pointer;white-space:nowrap}.ta button:hover{border-color:var(--red)}
+.wd{display:flex;flex-wrap:wrap;gap:1px 2px;padding:3px 4px}.wb{all:unset;cursor:pointer;padding:3px 5px;border-radius:5px;font-size:15px;line-height:1.4}.wb:hover{background:var(--bg);box-shadow:inset 0 0 0 1px var(--ln)}.wb:focus-visible{outline:2px solid var(--red)}
+.wb.fl{text-decoration:underline dotted var(--red);text-underline-offset:4px}.wb.cut{text-decoration:line-through;text-decoration-color:var(--red);color:var(--mut);background:light-dark(#ffe3e1,#3a1d1b)}.wd em{color:var(--mut);font-size:13px;padding:4px}
+.trh{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--bg)}.trh label{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:600}.trh select{min-height:40px;max-width:min(100%,360px)}
+.trl .tj{all:unset;cursor:pointer;color:var(--mut);font-variant-numeric:tabular-nums;font-size:13px;padding:8px 6px;border-radius:6px;text-align:end}.trl .tj:hover,.trl .tj:focus-visible{background:var(--bg);color:var(--ink)}
+.trl span{padding:6px 8px;border-radius:6px;font-size:15px;outline:none;cursor:text;border:1px solid transparent;min-height:1.5em}.trl span:hover{border-color:var(--ln)}.trl span:focus{border-color:var(--red);background:var(--bg)}
+.trl span:empty::before{content:'(line removed, no caption)';color:var(--mut);font-style:italic}.trl.ed span{background:light-dark(#fff6d6,#2c2714)}
+#hid{position:absolute;width:2px;height:2px;overflow:hidden;opacity:0;pointer-events:none;left:0;top:0}
+@media(max-width:880px){.wk{grid-template-columns:minmax(0,1fr)}.ph{position:static;order:-1}.phone{width:min(70vw,260px)}}
+</style>
+<section class="band mo">
+  <div class="row"><h2>Reels<span id="tot"></span></h2><div><button class="btn" id="all" disabled>Select all</button><button class="btn" id="add" disabled>+ New reel at playhead</button></div></div>
+  <div class="ml" id="ml"></div>
+  <details class="trw" id="trw" hidden><summary id="trs">Transcript</summary><div class="row" style="margin-top:8px"><span class="hint">Click a time to jump there. Click any text to correct it: captions update straight away, and “Ask Claude again” reads your version. Empty a line to drop its caption. Lines used in a reel are marked in red, edited lines in yellow.</span><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="tru" hidden>Undo all my edits</button><button class="btn" id="trc">Copy transcript</button></span></div>
+    <div class="row trh"><div class="seg sm" role="radiogroup" aria-label="Transcript mode"><label><input type="radio" name="tmode" value="text" checked>Edit text</label><label><input type="radio" name="tmode" value="cut">Cut words</label></div><label>Cuts apply to <select class="tx" id="trr" aria-label="Reel that the transcript cuts apply to"></select></label><span class="st" id="trm" aria-live="polite">Hover a line to set where a reel starts or ends. The preview then plays the result.</span></div>
+    <div class="tr" id="tr"></div></details>
+</section>
+<footer class="band" style="max-width:1320px;margin:auto;padding-top:0;color:var(--mut);font-size:13px">Reel cutter is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" style="color:inherit">GNU AGPL v3.0</a>. Source code: <a href="https://github.com/davidoff999/reel-cutter" style="color:inherit">github.com/davidoff999/reel-cutter</a></footer>
+<div id="hid"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id),q=s=>document.querySelector(s);
+const sv=$('sv'),tl=$('tl'),pc=$('pc'),px=pc.getContext('2d');
+const mkv=m=>{const v=document.createElement('video');v.muted=m;v.playsInline=true;v.preload='auto';$('hid').appendChild(v);return v};
+const av=mkv(true),rv=mkv(false);
+const S={dur:0,vw:0,vh:0,sm:[],cuts:[],step:.5,reels:[],rid:0,q:null,busy:false,rendering:false,outs:{},hasAudio:true,segs:null,caps:[],lang:null};
+const LN={en:'English',fr:'French',he:'Hebrew',es:'Spanish',de:'German',it:'Italian',pt:'Portuguese',ar:'Arabic',ru:'Russian',nl:'Dutch',pl:'Polish',tr:'Turkish',ja:'Japanese',zh:'Chinese',ko:'Korean',hi:'Hindi',uk:'Ukrainian',yi:'Yiddish'};
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const val=n=>q(`input[name=${n}]:checked`).value;
+const fmt=t=>{t=Math.max(0,t);const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const status=(id,m)=>{$(id).textContent=m};
+const setP=(id,p)=>{$(id).firstElementChild.style.width=clamp(p,0,1)*100+'%'};
+const len=r=>r.clips.reduce((s,c)=>s+c.en-c.st,0);
+const range=()=>val('rl').split('-').map(Number);
+const BLANK='data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+const FMT=[{k:'916',w:1080,h:1920,n:'9:16 vertical',p:'TikTok · Instagram Reels · YouTube Shorts · Stories',tag:'9x16'},
+  {k:'45',w:1080,h:1350,n:'4:5 portrait',p:'Instagram and Facebook feed posts',tag:'4x5'},
+  {k:'11',w:1080,h:1080,n:'1:1 square',p:'LinkedIn · X · Facebook feed',tag:'1x1'},
+  {k:'169',w:1920,h:1080,n:'16:9 landscape',p:'YouTube · LinkedIn · X · websites',tag:'16x9'}];
+let fsel={'916':true};try{const v=JSON.parse(localStorage.getItem('rc-fmts')||'null');if(v&&typeof v==='object'&&FMT.some(f=>v[f.k]))fsel=v}catch(e){}
+$('fmts').innerHTML=FMT.map(f=>{const sc=Math.min(28/f.w,28/f.h)*1;return `<label><input type="checkbox" data-f="${f.k}"${fsel[f.k]?' checked':''}><i style="width:${Math.round(f.w*sc)}px;height:${Math.round(f.h*sc)}px"></i><span><b>${f.n}</b><small>${f.p}</small></span></label>`}).join('');
+$('pvt').innerHTML=FMT.map((f,i)=>`<label><input type="radio" name="pvf" value="${f.k}"${i?'':' checked'}>${f.n.split(' ')[0]}</label>`).join('');
+$('fmts').addEventListener('change',e=>{const k=e.target.dataset.f;if(!k)return;fsel[k]=e.target.checked;try{localStorage.setItem('rc-fmts',JSON.stringify(fsel))}catch(err){}
+  if(e.target.checked&&!S.rendering){q(`input[name=pvf][value="${k}"]`).checked=true;setPreview()}syncRender()});
+const fmtOf=k=>FMT.find(f=>f.k===k)||FMT[0];
+function setPreview(){if(S.rendering)return;const f=fmtOf(val('pvf')),ph=$('phone');pc.width=f.w/2;pc.height=f.h/2;ph.style.aspectRatio=`${f.w}/${f.h}`;
+  ph.style.width=f.w>f.h?'100%':f.w===f.h?'min(100%,330px)':f.h/f.w<1.5?'min(100%,320px)':'min(100%,300px)';ph.style.borderRadius=f.w>f.h?'20px':'34px'}
+function syncRender(){const n=FMT.filter(f=>fsel[f.k]).length;$('rn').textContent=n>1?`Render all selected reels in ${n} formats`:'Render all selected reels'}
+// saving: a normal browser download
+const dl={save:async({filename,data})=>{const u=URL.createObjectURL(data),a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);return {status:'saved'}}};
+// Claude: the Messages API, called from the browser with the user's own key
+const getKey=()=>{try{return localStorage.getItem('rc-key')||''}catch(e){return $('akey').value.trim()}};
+async function askJson(prompt,{signal}={}){
+  let r;
+  try{r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal,headers:{'content-type':'application/json','x-api-key':getKey(),'anthropic-version':'2026-10-21','anthropic-dangerous-direct-browser-access':'true'},
+    body:JSON.stringify({model:$('cm').value,max_tokens:16000,messages:[{role:'user',content:prompt}]})})}
+  catch(e){throw e&&e.name==='AbortError'?{code:'cancelled'}:{code:'upstream_error',message:String(e&&e.message||e)}}
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){const m=(d.error&&d.error.message)||('HTTP '+r.status);throw {code:r.status===401||r.status===403?'bad_key':r.status===429||r.status===529?'rate_limited':'api_error',message:m}}
+  const text=(d.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('');
+  const f=text.match(/```(?:json)?\s*([\s\S]*?)```/),t=f?f[1]:text.slice(text.search(/[\[{]/),Math.max(text.lastIndexOf('}'),text.lastIndexOf(']'))+1);
+  try{return JSON.parse(t)}catch(e){throw {code:'invalid_json',text}}
+}
+let sample=null;const sampleKnown=true,sampleP=Promise.resolve();
+function setSample(){sample=getKey()?{json:askJson}:null}
+try{document.fonts.load('800 40px Archivo');document.fonts.load('800 40px "Noto Sans Hebrew"','א')}catch(e){}
+try{const l=localStorage.getItem('rc-lang');if(l&&q(`#lang option[value="${l}"]`))$('lang').value=l}catch(e){}
+$('lang').addEventListener('change',()=>{try{localStorage.setItem('rc-lang',$('lang').value)}catch(e){}});
+
+function syncPicker(){
+  const pi=q('input[name=pk][value=claude]');pi.disabled=!sample;$('pkcl').style.opacity=sample?'':'.5';$('pkcl').title=sample?'':'Add an Anthropic API key below first';
+  if(!sample&&pi.checked)q('input[name=pk][value=signals]').checked=true
+  if(val('pk')==='claude')$('asr').checked=true;
+}
+try{$('akey').value=localStorage.getItem('rc-key')||'';const m=localStorage.getItem('rc-model');if(m&&q(`#cm option[value="${m}"]`))$('cm').value=m}catch(e){}
+setSample();syncPicker();setPreview();syncRender();
+$('akey').addEventListener('change',()=>{const k=$('akey').value.trim();try{if(k)localStorage.setItem('rc-key',k);else localStorage.removeItem('rc-key')}catch(e){}setSample();if(sample)q('input[name=pk][value=claude]').checked=true;syncPicker();status('keyh',k?'Key saved in this browser. Claude will pick the reels.':'Key removed. Reels are picked from movement and sound.')});
+$('cm').addEventListener('change',()=>{try{localStorage.setItem('rc-model',$('cm').value)}catch(e){}});
+$('asr').addEventListener('change',()=>{if(!$('asr').checked&&val('pk')==='claude')q('input[name=pk][value=signals]').checked=true});
+
+function seek(v,t){return new Promise(r=>{let ok=0;const done=()=>{if(ok++)return;v.removeEventListener('seeked',done);r()};v.addEventListener('seeked',done);v.currentTime=t;setTimeout(done,4000)})}
+const ready=v=>v.readyState>=2?Promise.resolve():new Promise(r=>{v.addEventListener('loadeddata',r,{once:true});setTimeout(r,8000)});
+
+/* loading */
+const pickFile=e=>{const f=e.target.files[0];if(f)load(f);e.target.value=''};
+$('fi').onchange=pickFile;$('fi2').onchange=pickFile;
+const drop=$('drop');
+['dragenter','dragover'].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.add('ov')}));
+['dragleave','drop'].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.remove('ov')}));
+drop.addEventListener('drop',e=>{const f=[...e.dataTransfer.files].find(f=>f.type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name));if(f)load(f)});
+function load(f){
+  if(S.busy||S.rendering)return;
+  if(S.url)URL.revokeObjectURL(S.url);
+  Object.values(S.outs).forEach(o=>URL.revokeObjectURL(o.url));
+  Object.assign(S,{file:f,url:URL.createObjectURL(f),sm:[],cuts:[],reels:[],q:null,dur:0,segs:null,caps:[],outs:{},lang:null});
+  for(const v of [sv,av,rv])v.src=S.url;
+  sv.hidden=false;$('dz').hidden=true;$('chg').hidden=false;$('cbox').hidden=true;$('trw').hidden=true;$('res').innerHTML='';$('sall').hidden=true;
+  setP('ap',0);setP('sp',0);status('meta','Loading '+f.name+'…');
+  sv.onloadedmetadata=()=>{S.dur=sv.duration;S.vw=sv.videoWidth;S.vh=sv.videoHeight;
+    status('meta',`${f.name} · ${fmt(S.dur)} · ${S.vw}×${S.vh}`);$('go').disabled=false;$('pe').hidden=true;$('add').disabled=false;
+    status('as','Ready. Choose your settings, then scan.');renderList()};
+  sv.onerror=()=>status('as',"This browser can't play that file. Try an MP4 (H.264) or WebM.");
+}
+
+/* audio: decoded once at 16 kHz mono, for the loudness curve and for speech */
+async function decodePCM(f){
+  if(f.size>1.6e9)return null;
+  try{const ab=await new OfflineAudioContext(1,1,16000).decodeAudioData(await f.arrayBuffer());
+    const n=ab.length,c=ab.numberOfChannels,out=new Float32Array(n);
+    for(let k=0;k<c;k++){const d=ab.getChannelData(k);for(let i=0;i<n;i++)out[i]+=d[i]/c}
+    let pk=0;for(let i=0;i<n;i+=97)pk=Math.max(pk,Math.abs(out[i]));return pk>1e-3?out:null}catch(e){return null}
+}
+function envelope(pcm,N,step){
+  const out=new Float32Array(N);
+  for(let i=0;i<N;i++){const a=Math.floor(i*step*16000),b=Math.min(pcm.length,Math.floor((i+1)*step*16000));let s=0,n=0;
+    for(let j=a;j<b;j+=4){s+=pcm[j]*pcm[j];n++}out[i]=n?Math.sqrt(s/n):0}
+  return out;
+}
+
+// 20 ms loudness frames for silence removal; the silence level adapts to each video
+function fineEnv(pcm){
+  const F=320,n=Math.floor(pcm.length/F),e=new Float32Array(n);
+  for(let i=0;i<n;i++){let s=0;for(let j=i*F;j<i*F+F;j+=2)s+=pcm[j]*pcm[j];e[i]=Math.sqrt(s/(F/2))}
+  const so=Float32Array.from(e).sort(),lo=so[Math.floor(n*.1)]||0,hi=so[Math.floor(n*.95)]||1;
+  S.silTh=Math.max(lo*3,hi*.08,1e-3);return e;
+}
+// filler words as Whisper writes them, in the languages offered
+const FILL=/^(u+h+m*|u+m+|e+r+m+|e+r+|a+h+|h+m+|m+h*m+|e+u+h+|h+e+u+h*|e+h+m*|ä+h+m*|ö+h+m*|א[הממ]{1,3})$/i;
+const isFill=w=>FILL.test(String(w).toLowerCase().replace(/[.,!?…;:"'«»“”-]/g,''));
+// Whisper stretches a word over music or noise next to it ("In" timed 0.5–6.5 s after an
+// intro). Cap an implausibly long word at its sentence edge: a sentence's first word keeps
+// its end, a sentence's last word keeps its start.
+function clampLong(segs){
+  const W=(segs||[]).flatMap(sg=>sg.w||[]),END=/[.?!…]["»”]?$/;
+  W.forEach((w,i)=>{const cap=clamp(.3+.08*w.w.length,.45,1.4);if(w.e-w.s<=cap+.5)return;
+    const p=W[i-1],n=W[i+1];
+    if(!p||END.test(p.w)||w.s-p.e>.3||/^\p{Lu}/u.test(w.w))w.s=+(w.e-cap).toFixed(2);
+    else if(!n||END.test(w.w)||n.s-w.e>.3)w.e=+(w.s+cap).toFixed(2)});
+  for(const sg of segs||[])if(sg.w&&sg.w.length){sg.s=sg.w[0].s;sg.e=sg.w[sg.w.length-1].e}
+}
+// keep a reel from opening on music or silence before the first word, or trailing after the last
+function hugSpeech(r){
+  const W=(S.segs||[]).flatMap(sg=>timed(sg)?sg.w:[]);if(!W.length)return;
+  const c0=r.clips[0],cN=r.clips[r.clips.length-1];
+  const f=W.find(w=>w.e>c0.st+.05&&w.s<c0.en);if(f&&f.s-c0.st>.6)c0.st=+Math.min(f.s-.2,c0.en-1).toFixed(2);
+  let l=null;for(const w of W)if(w.s<cN.en-.05&&w.e>cN.st)l=w;if(l&&cN.en-l.e>.9)cN.en=+Math.max(l.e+.35,cN.st+1).toFixed(2);
+}
+// snap each word's timing to the stretch of sound it sits on: Whisper's word times often
+// stretch over the pause before or after a word
+function refineWords(segs){
+  if(!S.env||!segs)return;const E=S.env,th=S.silTh,st=.02,runs=[];let rs=-1,gap=0;
+  for(let i=0;i<=E.length;i++){const v=i<E.length&&E[i]>=th;
+    if(v){if(rs<0)rs=i;gap=0}else if(rs>=0){gap++;if(gap*st>=.16||i===E.length){runs.push([rs*st,(i-gap+1)*st]);rs=-1;gap=0}}}
+  let j=0;
+  for(const sg of segs){for(const w of sg.w||[]){
+      while(j<runs.length&&runs[j][1]<w.s-1)j++;
+      let best=-1,bo=0;for(let k=j;k<runs.length&&runs[k][0]<w.e;k++){const o=Math.min(w.e,runs[k][1])-Math.max(w.s,runs[k][0]);if(o>bo){bo=o;best=k}}
+      if(best>=0){const R=runs[best];w.s=+Math.max(w.s,R[0]).toFixed(2);w.e=+Math.min(w.e,R[1]).toFixed(2);if(w.e-w.s<.06){w.s=R[0];w.e=R[1]}}}
+    if(sg.w&&sg.w.length){sg.s=sg.w[0].s;sg.e=sg.w[sg.w.length-1].e}}
+}
+const gone=(w,fl)=>w.cut||(fl&&isFill(w.w)&&!w.keep);
+// after snapping, regroup the words into lines: a sentence, a pause over 0.7 s, or about 90 characters
+function regroup(segs){
+  const W=segs.flatMap(sg=>sg.w||[]),L=[];let cur=null;
+  if(!W.length)return segs;
+  for(const x of W){
+    if(cur&&(x.s-cur.e>.7||cur.text.length>90)){L.push(cur);cur=null}
+    if(!cur)cur={s:x.s,e:x.e,text:'',w:[]};
+    cur.w.push(x);cur.e=x.e;cur.text=cur.text?cur.text+' '+x.w:x.w;
+    if(/[.?!…]["»”]?$/.test(x.w)&&cur.text.length>20){L.push(cur);cur=null}
+  }
+  if(cur)L.push(cur);return L;
+}
+const timed=sg=>sg.w&&sg.w.length===sg.text.split(/\s+/).filter(Boolean).length;
+// word cuts: words clicked out by hand, and filler words when that option is on
+function refreshCuts(){
+  const out=[],fl=$('fl').checked;
+  for(const sg of S.segs||[])if(timed(sg))for(const w of sg.w)if(gone(w,fl))out.push([w.s-.03,w.e+.03]);
+  S.wcuts=out;
+}
+function silCuts(c){
+  const out=[];if(!$('sr').checked||!S.env)return out;
+  const mp=+val('srl'),pad=.1,E=S.env,th=S.silTh;let run=-1;const a=Math.max(0,Math.floor(c.st/.02)),b=Math.min(E.length,Math.ceil(c.en/.02));
+  for(let i=a;i<=b;i++){const sil=i<b&&E[i]<th;
+    if(sil&&run<0)run=i;
+    if(!sil&&run>=0){const ps=Math.max(c.st,run*.02),pe=Math.min(c.en,i*.02);
+      if(pe-ps>=mp)out.push([ps+(ps<=c.st+.02?0:pad),pe-(pe>=c.en-.02?0:pad)]);run=-1}}
+  return out;
+}
+// the stretches of a reel that are actually played: its parts, minus removed pauses and words
+function playable(r){
+  const out=[];
+  for(const c of r.clips){let cur=c.st,first=true;
+    const cuts=[...silCuts(c),...(S.wcuts||[]).filter(([a,b])=>b>c.st&&a<c.en).map(([a,b])=>[Math.max(a,c.st),Math.min(b,c.en)])].sort((x,y)=>x[0]-y[0]);
+    for(const [a,b] of cuts){if(b<=cur)continue;if(a-cur>.12){out.push({st:cur,en:a,ps:first?1:0,pe:0});first=false}cur=Math.max(cur,b)}
+    if(c.en-cur>.12)out.push({st:cur,en:c.en,ps:first?1:0,pe:1});else if(out.length)out[out.length-1].pe=1}
+  return out.length?out:r.clips.map(c=>({st:c.st,en:c.en,ps:1,pe:1}));
+}
+const plen=ps=>ps.reduce((s,c)=>s+c.en-c.st,0);
+
+/* speech worker */
+let W=null;
+function transcribe(pcm,lang){
+  return new Promise((res,rej)=>{
+    try{if(!W)W=new Worker(new URL('asr-worker.js',location.href),{type:'module'})}catch(e){rej(e);return}
+    W.onmessage=e=>{const d=e.data;
+      if(d.type==='progress'){status('spl',d.stage==='model'?'Model':d.stage==='lang'?'Language':'Speech');setP('sp',d.stage==='lang'?.02:d.p);S.sprog=d;speechNote()}
+      else if(d.type==='lang'){S.lang=d.language;speechNote()}
+      else if(d.type==='done'){if(d.language)S.lang=d.language;res(d.segments)}else if(d.type==='error')rej(new Error(d.msg))};
+    W.onerror=e=>{e.preventDefault&&e.preventDefault();rej(new Error(e.message||'The speech model could not start in this browser.'))};
+    W.postMessage({type:'run',audio:pcm,language:lang},[pcm.buffer]);
+  });
+}
+const langName=()=>S.lang?(LN[S.lang]||S.lang):'';
+function speechNote(){const d=S.sprog;if(!d||!S.scanDone)return;
+  const ln=S.lang?` (${langName()}${$('lang').value==='auto'?', detected':''})`:'';
+  status('as',d.stage==='model'?`Frames done. Loading the speech model… ${Math.round(d.p*100)}%`:d.stage==='lang'?'Frames done. Working out the spoken language…':`Frames done. Transcribing${ln}… ${fmt(d.t||0)} of ${fmt(d.dur||S.dur)}`)}
+
+/* scan */
+$('go').onclick=async()=>{
+  if(S.busy||!S.dur)return;S.busy=true;S.scanDone=false;S.sprog=null;S.fontNote='';S.lang=null;$('go').disabled=true;setP('ap',0);setP('sp',0);$('cbox').hidden=true;
+  try{
+    if(val('pk')==='claude'&&!sampleKnown){status('as','Connecting to Claude…');await Promise.race([sampleP,new Promise(r=>setTimeout(r,5000))])}
+    const useClaude=val('pk')==='claude'&&!!sample,wantASR=useClaude||$('asr').checked;
+    status('as','Reading the soundtrack…');
+    const pcm=await decodePCM(S.file);S.hasAudio=!!pcm;S.env=pcm?fineEnv(pcm):null;status('srh','Pauses are found from the soundtrack. A tenth of a second is kept on each side so words are not clipped. Reel cards show the shorter length.');
+    const N=Math.round(clamp(S.dur/.5,40,1500)),step=S.dur/N;S.step=step;
+    const aud=pcm?envelope(pcm,N,step):null;
+    let asrP=null;
+    if(wantASR&&pcm){S.segs=null;asrP=transcribe(pcm,$('lang').value).then(s=>{clampLong(s);refineWords(s);s=regroup(s);S.segs=s;S.segs0=JSON.parse(JSON.stringify(s));return s},e=>{S.asrErr=e.message||String(e);return null})}
+    await analyze(N,step,aud);
+    S.scanDone=true;score();pickReels();renderList();
+    if(asrP){speechNote();const segs=await asrP;
+      if(segs){fitFont();buildCaps();renderTranscript();renderList();setP('sp',1);
+        const ln=S.lang?` in ${langName()}`:'';
+        const nf=segs.reduce((n,sg)=>n+(sg.w||[]).filter(w=>isFill(w.w)).length,0);
+        if(segs.length){status('as',`Transcribed ${segs.length} lines${ln}${nf?`, with ${nf} filler word${nf>1?'s':''}`:''}.${S.fontNote||''}`+(useClaude?'':' Reels picked from movement and sound.'));if(useClaude)await askClaude()}
+        else status('as','No speech was found, so the reels were picked from movement and sound.')}
+      else status('as','Transcription failed ('+S.asrErr+'). The reels were picked from movement and sound.')}
+    else status('as',`Found ${S.reels.length} reel${S.reels.length===1?'':'s'} from movement and sound.`+(pcm?'':' No soundtrack found.')+(val('pk')==='claude'&&!sample?' Claude is not available in this view.':''));
+    thumbs();
+  }catch(e){status('as','The scan stopped: '+(e.message||e))}
+  S.busy=false;$('go').disabled=false;$('go').textContent='Scan again';
+};
+async function analyze(N,step,aud){
+  const w=96,h=Math.max(16,Math.round(96*S.vh/S.vw));
+  const c=document.createElement('canvas');c.width=w;c.height=h;const cx=c.getContext('2d',{willReadFrequently:true});
+  let fd=null;try{if('FaceDetector' in window)fd=new FaceDetector({fastMode:true,maxDetectedFaces:4})}catch(e){}
+  const fc=document.createElement('canvas');fc.width=320;fc.height=Math.round(320*S.vh/S.vw);const fx=fc.getContext('2d');
+  await ready(av);
+  const sm=[];let pg=null,ph=null;
+  for(let i=0;i<N;i++){
+    const t=Math.min(S.dur-.05,(i+.5)*step);await seek(av,t);
+    cx.drawImage(av,0,0,w,h);const d=cx.getImageData(0,0,w,h).data;
+    const n=w*h,g=new Float32Array(n),hist=new Float32Array(16),col=new Float32Array(w);let sat=0,lum=0,mo=0;
+    for(let p=0,k=0;p<n;p++,k+=4){const r=d[k],gg=d[k+1],b=d[k+2],y=.299*r+.587*gg+.114*b,x=p%w;g[p]=y;hist[y>>4]++;
+      sat+=Math.max(r,gg,b)-Math.min(r,gg,b);lum+=y;if(x)col[x]+=Math.abs(y-g[p-1])*.25;
+      if(pg){const dd=Math.abs(y-pg[p]);mo+=dd;col[x]+=dd}}
+    let hd=0;if(ph)for(let j=0;j<16;j++)hd+=Math.abs(hist[j]-ph[j]);hd/=2*n;
+    let sw=0,sx=0;for(let x=0;x<w;x++){sw+=col[x];sx+=col[x]*x}
+    let cxv=sw>1?sx/sw/(w-1):.5,face=0;
+    if(fd&&i%2===0){try{fx.drawImage(av,0,0,fc.width,fc.height);const fs=await fd.detect(fc);
+      if(fs.length){const b=fs.map(f=>f.boundingBox).sort((a,z)=>z.width*z.height-a.width*a.height)[0];cxv=(b.x+b.width/2)/fc.width;face=1}}catch(e){fd=null}}
+    sm.push({t,mo:mo/n,hd,sat:sat/n,lum:lum/n,cx:cxv,face,au:aud?aud[i]:0});pg=g;ph=hist;
+    if(i%3===0||i===N-1){setP('ap',(i+1)/N);if(!S.scanDone)status('as',`Scanning frames… ${Math.round((i+1)/N*100)}%`)}
+  }
+  S.cuts=[];let shot=0;
+  sm.forEach((s,i)=>{const nb=Math.max(sm[i-1]?sm[i-1].hd:0,sm[i+1]?sm[i+1].hd:0);s.cut=i>0&&s.hd>.25&&s.hd>1.6*nb;
+    if(s.cut){shot++;S.cuts.push(s.t-step/2);s.mo=sm[i-1].mo}s.shot=shot});
+  if(sm.length>1)sm[0].mo=sm[1].mo;
+  const k=Math.max(1,Math.round(1.2/step));
+  sm.forEach((s,i)=>{let t=0,n=0;for(let j=Math.max(0,i-k);j<=Math.min(sm.length-1,i+k);j++)if(sm[j].shot===s.shot){t+=sm[j].cx*(sm[j].face?3:1);n+=sm[j].face?3:1}s.cs=n?t/n:.5});
+  S.sm=sm;
+}
+function norm(a){const s=[...a].sort((x,y)=>x-y),lo=s[Math.floor(s.length*.05)],hi=s[Math.floor(s.length*.95)];return a.map(x=>hi>lo?clamp((x-lo)/(hi-lo),0,1):0)}
+function score(){
+  const sm=S.sm;if(!sm.length)return;
+  const wm=+$('wm').value,wa=S.hasAudio?+$('wa').value:0,wc=+$('wc').value,Wt=wm+wa+wc||1;
+  const m=norm(sm.map(s=>s.mo)),au=norm(sm.map(s=>s.au)),c=norm(sm.map(s=>s.sat));
+  const k=Math.max(1,Math.round(10/S.step));
+  const rel=norm(sm.map((s,i)=>{let t=0,n=0;for(let j=Math.max(0,i-k);j<Math.min(sm.length,i+k);j++){t+=sm[j].au;n++}return s.au-t/n}));
+  const raw=sm.map((s,i)=>((wm*m[i]+wa*(.55*au[i]+.45*rel[i])+wc*c[i])/Wt)*(s.lum<28||s.lum>235?.35:1)+(s.face?.12:0));
+  const r=Math.max(1,Math.round(1/S.step));
+  sm.forEach((s,i)=>{let t=0,n=0;for(let j=Math.max(0,i-r);j<=Math.min(sm.length-1,i+r);j++){t+=raw[j];n++}s.sc=t/n});
+}
+// fallback without Claude: the highest-energy windows, one continuous stretch per reel
+function pickReels(){
+  const sm=S.sm,n=sm.length,st=S.step;if(!n)return;
+  const [mn,mx]=range(),cap=+val('hm')||Math.max(1,Math.min(10,Math.floor(S.dur/(mn*2.5))));
+  const used=new Uint8Array(n),sc=sm.map(s=>s.sc),out=[];
+  const minN=Math.max(1,Math.round(mn/st)),maxN=Math.max(minN,Math.round(mx/st));
+  while(out.length<cap){
+    let bi=-1,bv=-1;for(let i=0;i<n;i++)if(!used[i]&&sc[i]>bv){bv=sc[i];bi=i}
+    if(bi<0)break;
+    let a=bi,b=bi;
+    while(b-a+1<maxN){const ca=a>0&&!used[a-1]?sc[a-1]:-1,cb=b<n-1&&!used[b+1]?sc[b+1]:-1;
+      if(ca<0&&cb<0)break;if(b-a+1>=minN&&Math.max(ca,cb)<bv*.6)break;if(ca>=cb)a--;else b++}
+    for(let i=a;i<=b;i++)used[i]=1;
+    const s0=Math.max(0,sm[a].t-st/2),e0=Math.min(S.dur,sm[b].t+st/2);
+    if(e0-s0<Math.min(mn,S.dur)*.7)continue;
+    out.push({id:++S.rid,clips:[{st:s0,en:e0}],title:'',why:'High-energy stretch (movement and sound)',post:'',score:bv,rank:out.length,on:true});
+  }
+  S.reels=out;S.by='signals';
+}
+
+/* Claude finds the reels in the transcript */
+async function askClaude(){
+  if(!sample||!S.segs||!S.segs.length||S.rendering)return;
+  if(S.ctl)S.ctl.abort();const ctl=S.ctl=new AbortController();
+  $('cbox').hidden=false;$('ask').disabled=true;$('cstop').hidden=false;
+  status('cs','Claude is reading the whole transcript and finding every reel worth posting… (often 1–2 minutes)');
+  const [mn,mx]=range(),hm=+val('hm'),focus=$('focus').value.trim(),lang=langName()||'the language of the transcript';
+  const tr=S.segs.filter(s=>s.text).map(s=>`[${s.s.toFixed(1)}-${s.e.toFixed(1)}] ${s.text}`).join('\n').slice(0,200000);
+  const B=2,nb=Math.ceil(S.dur/B),lv=new Array(nb).fill(0);
+  for(const s of S.sm){const b=Math.min(nb-1,Math.floor(s.t/B));lv[b]=Math.max(lv[b],s.sc||0)}
+  const top=Math.max(...lv)||1,energy=lv.map(v=>Math.min(9,Math.round(v/top*9))).join('');
+  const prompt=`You are an expert short-form video editor (TikTok, Instagram Reels, YouTube Shorts). From the transcript of one long video below, cut it into separate standalone reels.
+
+${hm?`Return the best ${hm} reels (fewer if there are not ${hm} good ones).`:'Find EVERY moment good enough to post as its own reel, and make as many reels as the content honestly supports: it may be 2, it may be 40. More good reels is better, but never pad with weak ones.'}
+
+Each reel:
+- runs ${mn} to ${mx} seconds in total;
+- is self-contained: one complete idea, story, tip, answer or joke that makes sense with no other context;
+- hooks in its first 3 seconds (a question, bold claim, surprising line or the setup of a punchline);
+- starts at the beginning of a sentence and ends after a sentence finishes; never cut mid-sentence or mid-word;
+- is usually one continuous stretch, but may join up to 3 stretches in time order to remove filler or a digression, as long as it still flows;
+- does not overlap any other reel.
+Skip intros, greetings, housekeeping, sponsor reads, "subscribe" requests, silence and weak moments.${focus?`\nThe creator especially wants: ${focus}`:''}
+Cut points: start about 0.2 s before the first word and end about 0.4 s after the last word, using the transcript timestamps.
+The video is spoken in ${lang}. Write each reel's "title" and "post" in ${lang}.
+Sort the reels from strongest to weakest.
+
+Video length: ${S.dur.toFixed(1)} s.
+Transcript (times in seconds):
+${tr}
+
+Energy per ${B}-second block, 0 (calm) to 9 (most movement and loudness), from 0 s:
+${energy}
+
+Scene changes at (s): ${S.cuts.map(c=>c.toFixed(1)).join(', ')||'none'}
+
+Reply with only JSON in this shape:
+{"reels":[{"title":"on-screen hook title, at most 7 words","clips":[{"start":12.4,"end":41.0}],"why":"why it works, at most 12 words, in English","post":"ready-to-post caption: 1 or 2 sentences, then 3 to 5 relevant hashtags","score":0.9}]}`;
+  try{
+    const r=await sample.json(prompt,{signal:ctl.signal});
+    const list=[],taken=[];
+    for(const x of (r&&Array.isArray(r.reels)?r.reels:[])){
+      const clips=(Array.isArray(x.clips)?x.clips:[]).map(c=>({st:clamp(+c.start,0,S.dur),en:clamp(+c.end,0,S.dur)}))
+        .filter(c=>isFinite(c.st)&&isFinite(c.en)&&c.en-c.st>=1).sort((a,b)=>a.st-b.st).slice(0,3);
+      if(!clips.length||clips.some(c=>taken.some(t=>c.st<t.en-.05&&c.en>t.st+.05)))continue;
+      taken.push(...clips);
+      list.push({id:++S.rid,clips,title:String(x.title||'').slice(0,90),why:String(x.why||'').slice(0,160),post:String(x.post||'').slice(0,600),score:clamp(+x.score||.7,0,1),rank:list.length,on:true});
+    }
+    list.forEach(hugSpeech);
+    if(!list.length){status('cs','Claude did not return usable reels, so the energy picks are shown. Try asking again.');return}
+    S.reels=list;S.by='claude';
+    const tot=list.reduce((s,x)=>s+len(x),0);
+    status('cs',`Claude found ${list.length} reel${list.length>1?'s':''} (${Math.round(tot)} s in all), strongest first, each with a title and a post caption in ${langName()||'the spoken language'}.`);
+    renderList();thumbs();
+  }catch(e){
+    const c=e&&e.code;
+    if(c==='bad_key')status('cs','Anthropic refused the API key ('+e.message+'). Check it above. The energy picks are shown.');
+    else if(c==='api_error')status('cs','Claude API error: '+e.message+'. The energy picks are shown.');
+    else status('cs',c==='cancelled'?'Stopped. The energy picks are shown.':c==='rate_limited'?'Claude is busy or your API rate limit is reached. Try again in a while.':c==='invalid_json'?'Claude’s answer could not be read. Try asking again.':c==='prompt_too_large'?'The transcript is too long for one request. Try a shorter video.':'Claude could not answer right now. Try asking again.');
+  }finally{$('ask').disabled=false;$('cstop').hidden=true}
+}
+$('ask').onclick=()=>askClaude();
+$('cstop').onclick=()=>{if(S.ctl)S.ctl.abort()};
+
+/* captions */
+const FW={'Archivo':800,'Rubik':800,'Heebo':800,'Assistant':800,'Noto Sans Hebrew':800,'Secular One':400,'Varela Round':400,'Frank Ruhl Libre':900};
+const HEB=new Set(['Rubik','Heebo','Assistant','Noto Sans Hebrew','Secular One','Varela Round','Frank Ruhl Libre']);
+const RTL=/[֐-׿؀-ۿ]/;
+// a Hebrew or Yiddish video gets a font that has Hebrew letters, unless one is already chosen
+function fitFont(){if(!['he','yi'].includes(S.lang)||HEB.has($('cft').value))return;$('cft').value='Heebo';loadFont();S.fontNote=' Captions switched to Heebo, a Hebrew font.'}
+function capFont(){const f=FW[$('cft').value]?$('cft').value:'Archivo',st=val('cst');return {f,wt:st==='minimal'&&FW[f]>=600?600:FW[f]}}
+const fontCss=(wt,px,f)=>`${wt} ${px}px "${f}", "Noto Sans Hebrew", Arial, sans-serif`;
+function loadFont(){const f=capFont().f;return Promise.all([document.fonts.load(fontCss(FW[f],40,f)),document.fonts.load(fontCss(FW[f],40,f),'אב'),document.fonts.load(fontCss(600,40,f))]).catch(()=>{})}
+function buildCaps(){
+  const caps=[],n=+val('cwd'),maxN=n>=99?14:n,maxCh=n>=99?70:n===1?40:n*8;
+  for(const sg of S.segs||[]){
+    if(/^[\(\[♪].*[\)\]♪]$/.test(sg.text))continue;
+    const words=sg.text.split(/\s+/).filter(Boolean);if(!words.length)continue;
+    let ws;
+    if(timed(sg))ws=sg.w.filter(w=>!gone(w,$('fl').checked)&&!/^[\(\[♪].*[\)\]♪]$/.test(w.w)).map((w,k)=>({w:w.w,s:w.s,e:w.e}));
+    else{const tot=words.reduce((s,w)=>s+w.length+1,0),dur=Math.max(.3,sg.e-sg.s);let t=sg.s;ws=words.map(w=>{const d=dur*(w.length+1)/tot,o={w,s:t,e:t+d};t+=d;return o})}
+    if(!ws.length)continue;
+    for(let i=0;i<ws.length;){const g=[];let l=0;
+      while(i<ws.length&&g.length<maxN&&(!g.length||l+ws[i].w.length<=maxCh)&&!(g.length&&/[.!?…]$/.test(g[g.length-1].w))){g.push(ws[i]);l+=ws[i].w.length+1;i++}
+      caps.push({s:g[0].s,e:g[g.length-1].e,ws:g})}
+  }
+  S.caps=caps;
+}
+const SAMPLES={en:'Your captions will look like this',fr:'Vos sous-titres ressembleront à ceci',he:'ככה ייראו הכתוביות שלך, נכון?',es:'Así se verán tus subtítulos',de:'So sehen deine Untertitel aus',it:'Ecco come appariranno i sottotitoli',pt:'Assim ficarão suas legendas',ar:'هكذا ستبدو الترجمة',ru:'Так будут выглядеть субтитры'};
+const sampleWs=()=>{const l=S.lang||($('lang').value!=='auto'?$('lang').value:'en');return (SAMPLES[l]||SAMPLES.en).split(' ').map((w,i)=>({w,s:i,e:i+1}))};
+function capAt(t){const c=S.caps;let lo=0,hi=c.length-1;while(lo<=hi){const m=(lo+hi)>>1;if(c[m].e+.12<t)lo=m+1;else if(c[m].s>t)hi=m-1;else return c[m]}return null}
+const inkOn=h=>{const n=parseInt(h.slice(1),16);return .299*(n>>16)+.587*(n>>8&255)+.114*(n&255)>150?'#111':'#fff'};
+function rr(x,a,b,w,h,r){x.beginPath();if(x.roundRect)x.roundRect(a,b,w,h,r);else x.rect(a,b,w,h)}
+// sample: when paused, show a caption even between words so the style can be judged
+function drawCap(x,W,H,t,sample){
+  if(!$('cp').checked)return;let c=capAt(t),tt=t;
+  if(!c&&sample){const n=+val('cwd');c=S.caps.find(k=>k.ws.length>=Math.min(3,n))||S.caps[0];if(!c){const sw=sampleWs(),g=n>=99?sw:sw.slice(0,n);c={ws:g}}tt=c.ws[Math.min(1,c.ws.length-1)].s+.01}
+  if(!c)return;
+  const st=val('cst'),pos=val('cpos'),sz={s:.84,m:1,l:1.25}[val('csz')]||1,land=W>H,u=Math.min(W,H);
+  const fs=Math.round(u*(land?.062:.074)*sz*(st==='minimal'?.82:1)),{f,wt}=capFont(),tc=$('ctc').value,hc=$('chc').value;
+  const rtl=RTL.test(c.ws.map(w=>w.w).join(''));
+  x.font=fontCss(wt,fs,f);x.textBaseline='middle';x.textAlign='left';x.lineJoin='round';x.direction='ltr';
+  const sp=x.measureText(' ').width,maxW=W*(land?.7:.86),lines=[[]];let lw=0;
+  for(const w of c.ws){const ww=x.measureText(w.w).width;if(lines[lines.length-1].length&&lw+sp+ww>maxW){lines.push([]);lw=0}lines[lines.length-1].push({...w,ww});lw+=(lw?sp:0)+ww}
+  const lh=fs*(st==='box'?1.42:st==='highlight'?1.36:1.18),n=lines.length;
+  const y1=pos==='top'?H*(land?.2:.24):pos==='middle'?H/2-(n-1)*lh/2:H*(land?.86:H/W>1.5?.76:.8)-(n-1)*lh;
+  lines.forEach((ln,li)=>{const row=rtl?[...ln].reverse():ln,tw=row.reduce((s,w)=>s+w.ww,0)+sp*(row.length-1);let xx=(W-tw)/2;const y=y1+li*lh;
+    if(st==='box'){const p=fs*.36;x.fillStyle='rgba(0,0,0,.72)';rr(x,xx-p,y-lh/2+fs*.06,tw+p*2,lh-fs*.12,fs*.24);x.fill()}
+    for(const w of row){const on=tt>=w.s&&tt<w.e;
+      if(st==='highlight'&&on){const p=fs*.18;x.fillStyle=hc;rr(x,xx-p,y-fs*.62,w.ww+p*2,fs*1.24,fs*.2);x.fill()}
+      x.direction=RTL.test(w.w)?'rtl':'ltr';
+      if(st==='pop'||(st==='highlight'&&!on)){x.lineWidth=fs*(st==='pop'?.2:.15);x.strokeStyle='rgba(0,0,0,.85)';x.strokeText(w.w,xx,y)}
+      if(st==='minimal'){x.shadowColor='rgba(0,0,0,.9)';x.shadowBlur=fs*.3;x.shadowOffsetY=fs*.04}
+      x.fillStyle=st==='minimal'?tc:st==='highlight'?(on?inkOn(hc):tc):on?hc:tc;
+      x.fillText(w.w,xx,y);x.direction='ltr';
+      if(st==='minimal'){x.shadowColor='transparent';x.shadowBlur=0;x.shadowOffsetY=0}
+      xx+=w.ww+sp}});
+}
+function renderTranscript(){
+  const sg=S.segs||[];$('trw').hidden=!sg.length;if(!sg.length)return;
+  status('trs',`Transcript (${sg.length} lines${S.lang?', '+langName():''})`);
+  $('tr').innerHTML=sg.map((s,i)=>`<div class="trl" data-i="${i}"><button class="tj" data-j="${i}" aria-label="Jump to ${fmt(s.s)}">${fmt(s.s)}</button>${val('tmode')==='cut'?`<div class="wd" dir="auto">${timed(s)?s.w.map((w,k)=>`<button class="wb${isFill(w.w)?' fl':''}${gone(w,$('fl').checked)?' cut':''}" data-w="${k}" aria-pressed="${gone(w,$('fl').checked)}">${esc(w.w)}</button>`).join(''):`${esc(s.text)} <em>(edited, so its words can’t be cut one by one)</em>`}</div>`:`<span contenteditable="true" dir="auto" spellcheck="true" role="textbox" aria-label="Line at ${fmt(s.s)}">${esc(s.text)}</span>`}<div class="ta"><button data-cut="start" data-k="${i}" title="The reel starts with this line">Start here</button><button data-cut="end" data-k="${i}" title="The reel ends after this line">End here</button></div></div>`).join('');
+  markTranscript();
+}
+// marks only, so a line being edited keeps its cursor
+function markTranscript(){
+  if(!S.segs)return;const cl=S.reels.filter(r=>r.on).flatMap(r=>r.clips),cr=curReel(),cc=cr?cr.clips:[];
+  for(const el of $('tr').children){const i=+el.dataset.i,s=S.segs[i];if(!s)continue;
+    el.classList.toggle('in',cl.some(c=>s.s<c.en-.2&&s.e>c.st+.2));el.classList.toggle('sel',cc.some(c=>s.s<c.en-.2&&s.e>c.st+.2));el.classList.toggle('ed',isEd(s,i))}
+  $('tru').hidden=!S.segs0||!S.segs.some((s,i)=>isEd(s,i));
+}
+const isEd=(s,i)=>!!S.segs0&&!!S.segs0[i]&&(S.segs0[i].text!==s.text||!!(s.w&&s.w.some(w=>w.cut||w.keep)));
+let capT=0;
+$('tr').addEventListener('input',e=>{const sp=e.target.closest('.trl span');if(!sp)return;const i=+sp.parentNode.dataset.i;
+  const sg=S.segs[i],o=S.segs0&&S.segs0[i];sg.text=sp.textContent.replace(/\s+/g,' ').trim();
+  const nw=sg.text.split(/\s+/).filter(Boolean),base=sg.w||(o&&o.w);if(base&&base.length===nw.length)sg.w=base.map((x,k)=>({...x,w:nw[k]}));else sg.w=null;clearTimeout(capT);capT=setTimeout(()=>{buildCaps();markTranscript()},250)});
+$('tr').addEventListener('click',e=>{const b=e.target.closest('.wb');if(!b||S.rendering)return;const i=+b.closest('.trl').dataset.i,sg=S.segs[i],w=sg&&sg.w&&sg.w[+b.dataset.w];if(!w)return;
+  const fl=$('fl').checked;if(fl&&isFill(w.w)&&!w.cut)w.keep=!w.keep;else w.cut=!w.cut;
+  const g=gone(w,fl);b.classList.toggle('cut',g);b.setAttribute('aria-pressed',g);buildCaps();renderList();
+  const r=[curReel(),...S.reels].find(x=>x&&x.clips.some(c=>w.s<c.en&&w.e>c.st));
+  if(!r){status('trm',`${g?'Cut':'Restored'} “${w.w}”. It is not inside any reel yet.`);return}
+  const P=playable(r),t=w.s-1.5;let k=P.findIndex(p=>p.en>t);if(k<0)k=P.length-1;
+  S.q={reel:r,i:k,P};S.cur=String(r.id);syncTrr();markTranscript();jump(Math.max(P[k].st,t));sv.play().catch(()=>{});playMark();
+  status('trm',`${g?'Cut':'Restored'} “${w.w}”. Playing the moment around it.`)});
+$('tr').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.closest('.trl span')){e.preventDefault();e.target.blur()}});
+$('tr').addEventListener('paste',e=>{const sp=e.target.closest('.trl span');if(!sp)return;e.preventDefault();const t=(e.clipboardData||window.clipboardData).getData('text').replace(/\s+/g,' ');document.execCommand('insertText',false,t)});
+$('tr').addEventListener('focusout',e=>{const sp=e.target.closest('.trl span');if(!sp)return;const i=+sp.parentNode.dataset.i;if(sp.textContent!==S.segs[i].text||!S.segs[i].text)sp.textContent=S.segs[i].text;buildCaps();renderList()});
+function curReel(){const v=$('trr').value;return v&&v!=='new'?S.reels.find(r=>String(r.id)===v)||null:null}
+function syncTrr(){const sel=$('trr'),list=sorted(),v=S.cur!=null?String(S.cur):sel.value;
+  sel.innerHTML=list.map((r,i)=>`<option value="${r.id}">Reel ${i+1}${r.title?' – '+esc(r.title.slice(0,40)):''} · ${fmt(r.clips[0].st)}</option>`).join('')+'<option value="new">a new reel</option>';
+  sel.value=v==='new'||list.some(r=>String(r.id)===v)?v:(list[0]?String(list[0].id):'new')}
+$('trr').addEventListener('change',()=>{S.cur=$('trr').value;markTranscript()});
+function cutAt(i,edge){
+  const s=S.segs[i],[mn]=range();let r=curReel(),msg;
+  if(!s)return;
+  if(!r){const st=edge==='start'?Math.max(0,s.s-.15):Math.max(0,s.e+.1-mn),en=edge==='start'?Math.min(S.dur,s.s+mn):Math.min(S.dur,s.e+.1);
+    r={id:++S.rid,clips:[{st,en}],title:'',why:'Made by you from the transcript',post:'',score:.5,on:true};S.reels.push(r);
+    msg=`New reel made, starting ${edge==='start'?'with this line':fmt(st)}. Now use “${edge==='start'?'End':'Start'} here” on another line.`}
+  else if(edge==='start'){const t=Math.max(0,s.s-.15),k=r.clips.findIndex(c=>t<c.en-.5);
+    if(k<0){status('trm','That line comes after this reel ends. Use “End here” on a later line first.');return}
+    r.clips=r.clips.slice(k);r.clips[0].st=Math.min(t,r.clips[0].en-1);r.th=null}
+  else{const t=Math.min(S.dur,s.e+.1);let k=-1;r.clips.forEach((c,j)=>{if(t>c.st+.5)k=j});
+    if(k<0){status('trm','That line comes before this reel starts. Use “Start here” on an earlier line first.');return}
+    r.clips=r.clips.slice(0,k+1);r.clips[k].en=Math.max(t,r.clips[k].st+1)}
+  S.cur=String(r.id);renderList();thumbs();
+  const n=sorted().indexOf(r)+1,c0=r.clips[0],cl=r.clips[r.clips.length-1];
+  status('trm',msg||`Reel ${n} now runs ${fmt(c0.st)} to ${fmt(cl.en)} (${len(r).toFixed(1)} s). ${edge==='start'?'Playing it from the start.':'Playing its last 3 seconds.'}`);
+  if(edge==='start')playReel(r);else{const P=playable(r),pl=P[P.length-1];S.q={reel:r,i:P.length-1,P};jump(Math.max(pl.st,pl.en-3));sv.play().catch(()=>{});playMark()}
+}
+$('tr').addEventListener('click',e=>{const b=e.target.closest('button[data-cut]');if(!b||S.rendering||S.busy)return;cutAt(+b.dataset.k,b.dataset.cut)});
+$('tru').onclick=()=>{if(!S.segs0)return;S.segs=JSON.parse(JSON.stringify(S.segs0));buildCaps();renderTranscript();renderList()};
+$('tr').addEventListener('click',e=>{const b=e.target.closest('button[data-j]');if(!b||S.rendering)return;S.q=null;jump(S.segs[+b.dataset.j].s);sv.play().catch(()=>{})});
+$('trc').onclick=async()=>{try{await navigator.clipboard.writeText((S.segs||[]).map(s=>`[${fmt(s.s)}] ${s.text}`).join('\n'));status('trc','Copied ✓')}catch(e){status('trc','Copy failed')}setTimeout(()=>status('trc','Copy transcript'),1800)};
+const said=r=>(S.segs||[]).filter(s=>r.clips.some(c=>s.s<c.en&&s.e>c.st)).map(s=>s.text).join(' ').slice(0,200);
+
+async function thumbs(){
+  const tok=S.tt=(S.tt||0)+1,c=document.createElement('canvas');c.width=80;c.height=142;const x=c.getContext('2d');
+  for(const r of S.reels){if(tok!==S.tt||S.rendering)return;if(r.th)continue;const t=Math.min(r.clips[0].en-.1,r.clips[0].st+1);
+    await seek(av,t);drawCrop(x,av,t,80,142,'smart');r.th=c.toDataURL('image/jpeg',.75);
+    const im=q(`[data-th="${r.id}"]`);if(im)im.src=r.th}
+}
+
+/* framing */
+function cxAt(t){const sm=S.sm;if(!sm.length)return .5;const f=clamp(t/S.step-.5,0,sm.length-1),i=Math.floor(f),j=Math.min(sm.length-1,i+1);
+  if(sm[i].shot!==sm[j].shot)return (f-i<.5?sm[i]:sm[j]).cs;return sm[i].cs+(sm[j].cs-sm[i].cs)*(f-i)}
+const bl=document.createElement('canvas');bl.width=18;bl.height=32;const bx=bl.getContext('2d');
+function drawCrop(x,v,t,W,H,mode){
+  const vw=v.videoWidth,vh=v.videoHeight;x.fillStyle='#000';x.fillRect(0,0,W,H);if(!vw)return;
+  const R=W/H;x.imageSmoothingQuality='high';
+  if(mode==='blur'){const s=Math.max(18/vw,32/vh);bx.drawImage(v,(18-vw*s)/2,(32-vh*s)/2,vw*s,vh*s);
+    x.drawImage(bl,-W*.06,-H*.06,W*1.12,H*1.12);x.fillStyle='rgba(0,0,0,.3)';x.fillRect(0,0,W,H);
+    const f=Math.min(W/vw,H/vh),dw=vw*f,dh=vh*f;x.drawImage(v,(W-dw)/2,(H-dh)/2,dw,dh);return}
+  let sw,sh,sx,sy;
+  if(vw/vh>R){sh=vh;sw=vh*R;sx=clamp((mode==='center'?.5:cxAt(t))*vw-sw/2,0,vw-sw);sy=0}
+  else{sw=vw;sh=Math.min(vh,vw/R);sx=0;sy=(vh-sh)/2}
+  x.drawImage(v,sx,sy,sw,sh,0,0,W,H);
+}
+function wrap(x,s,mw){const out=[];let l='';for(const w of s.split(/\s+/)){const t=l?l+' '+w:w;if(x.measureText(t).width>mw&&l){out.push(l);l=w}else l=t}if(l)out.push(l);return out}
+function drawOver(x,W,H,p,title){
+  const land=W>H,u=Math.min(W,H);
+  if(title&&$('ti').checked){const fs=Math.round(u*(land?.058:.066)),rtl=/[֐-׿؀-ۿ]/.test(title);x.font=fontCss(FW[capFont().f],fs,capFont().f);x.textAlign='center';x.textBaseline='top';x.lineJoin='round';
+    x.direction=rtl?'rtl':'ltr';x.lineWidth=fs*.22;x.strokeStyle='rgba(0,0,0,.72)';x.fillStyle='#fff';
+    wrap(x,title,W*(land?.7:.84)).slice(0,land?2:3).forEach((l,i)=>{const y=H*(land?.07:.1)+i*fs*1.12;x.strokeText(l,W/2,y);x.fillText(l,W/2,y)});x.direction='ltr'}
+  if(p!==null&&$('pb').checked){const bh=Math.max(4,u*.0107);x.fillStyle='rgba(255,255,255,.28)';x.fillRect(0,H-bh,W,bh);x.fillStyle='#ff3b30';x.fillRect(0,H-bh,W*clamp(p,0,1),bh)}
+}
+
+/* preview: plays one reel's clips back to back in the phone */
+const okey=r=>r.rank!=null?r.rank:1000-r.score;
+const sorted=()=>[...S.reels].sort((a,b)=>okey(a)-okey(b));
+let own=false;
+function jump(t){own=true;sv.currentTime=t}
+sv.addEventListener('seeked',()=>{own=false});
+sv.addEventListener('seeking',()=>{if(!own)S.q=null});
+sv.addEventListener('timeupdate',drawTl);
+function playReel(r){const P=playable(r);S.q={reel:r,i:0,P};S.cur=String(r.id);if(S.segs){syncTrr();markTranscript()}$('pe').hidden=true;jump(P[0].st);sv.play().catch(()=>{});document.querySelectorAll('.mc.cur').forEach(e=>e.classList.remove('cur'));const el=q(`.mc[data-id="${r.id}"]`);if(el)el.classList.add('cur')}
+function loop(){
+  if(!S.rendering&&sv.videoWidth){
+    let p=null,title='';
+    if(S.q){const P=S.q.P,c=P[S.q.i];
+      if(sv.currentTime>=c.en-.03||sv.ended){S.q.i++;if(S.q.i>=P.length){S.q=null;sv.pause()}else jump(P[S.q.i].st)}}
+    if(S.q){const P=S.q.P;let d=0;for(let i=0;i<S.q.i;i++)d+=P[i].en-P[i].st;p=(d+sv.currentTime-P[S.q.i].st)/plen(P);title=S.q.reel.title}
+    drawCrop(px,sv,sv.currentTime,pc.width,pc.height,val('fm'));drawCap(px,pc.width,pc.height,sv.currentTime,sv.paused&&!S.q);drawOver(px,pc.width,pc.height,p,title);
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* timeline */
+function drawTl(){
+  const Wd=tl.clientWidth,H=tl.clientHeight,dp=window.devicePixelRatio||1;if(!Wd)return;
+  if(tl.width!==Math.round(Wd*dp)||tl.height!==Math.round(H*dp)){tl.width=Math.round(Wd*dp);tl.height=Math.round(H*dp)}
+  const x=tl.getContext('2d');x.setTransform(dp,0,0,dp,0,0);x.clearRect(0,0,Wd,H);
+  const ink=getComputedStyle(document.body).color,mut=getComputedStyle($('meta')).color;
+  x.font='500 12px Inter, sans-serif';x.textBaseline='middle';
+  if(!S.dur){x.fillStyle=mut;x.fillText('The energy curve and the reels appear here after a scan',4,H/2);return}
+  const X=t=>t/S.dur*Wd,top=20,bh=H-top-14;
+  sorted().forEach((r,i)=>{if(!r.on)return;r.clips.forEach((c,j)=>{x.fillStyle='rgba(255,59,48,.24)';x.fillRect(X(c.st),top,Math.max(2,X(c.en)-X(c.st)),bh);
+    x.fillStyle='#ff3b30';x.fillRect(X(c.st),top,2,bh);if(!j&&(X(c.en)-X(c.st)>10||S.reels.length<30))x.fillText(String(i+1),X(c.st)+3,9)})});
+  if(S.sm.length){const y=s=>top+bh-clamp(s.sc||0,0,1.1)/1.1*bh;
+    x.beginPath();x.moveTo(0,top+bh);S.sm.forEach(s=>x.lineTo(X(s.t),y(s)));x.lineTo(Wd,top+bh);x.closePath();x.globalAlpha=.12;x.fillStyle=ink;x.fill();
+    x.globalAlpha=.75;x.strokeStyle=ink;x.lineWidth=1.2;x.beginPath();S.sm.forEach((s,i)=>i?x.lineTo(X(s.t),y(s)):x.moveTo(X(s.t),y(s)));x.stroke();x.globalAlpha=1}
+  x.fillStyle=mut;S.cuts.forEach(c=>x.fillRect(X(c),top+bh+4,1,8));
+  x.textAlign='right';x.fillText(fmt(S.dur),Wd-2,9);x.textAlign='left';
+  x.fillStyle=ink;x.fillRect(X(sv.currentTime)-1,top-4,2,bh+8);
+}
+const tro=new ResizeObserver(drawTl);tro.observe(tl);
+tl.addEventListener('click',e=>{if(!S.dur||S.rendering)return;const r=tl.getBoundingClientRect();S.q=null;jump(clamp((e.clientX-r.left)/r.width,0,1)*S.dur)});
+
+/* reel cards */
+function renderList(){
+  refreshCuts();
+  const list=sorted(),on=list.filter(r=>r.on);
+  status('tot',list.length?`${on.length} of ${list.length} selected`+(S.by==='claude'?' · found by Claude':''):'');
+  $('ml').innerHTML=list.length?list.map((r,i)=>`<div class="mc${r.on?'':' off'}" data-id="${r.id}"><img data-th="${r.id}" alt="" src="${r.th||BLANK}">
+    <div class="mi"><div class="mt"><input type="checkbox" data-a="on"${r.on?' checked':''} aria-label="Include reel ${i+1}" style="width:20px;height:20px;accent-color:var(--red)"><b>${i+1}</b><input type="text" dir="auto" data-a="title" value="${esc(r.title)}" placeholder="Title on screen" aria-label="Title of reel ${i+1}"></div>
+    <div class="tm">${r.clips.map(c=>fmt(c.st)+'–'+fmt(c.en)).join(' + ')} · ${len(r).toFixed(1)} s${r.clips.length>1?` · ${r.clips.length} parts joined`:''}${(()=>{if((!$('sr').checked||!S.env)&&!(S.wcuts&&S.wcuts.length))return'';const P=playable(r),d=len(r)-plen(P);return d>.2?` · <b>${plen(P).toFixed(1)} s</b> after cuts`:''})()}</div>
+    <p class="why">${esc(r.why||'')}</p><p class="say" dir="auto">${esc(said(r))}</p>
+    ${r.post?`<div class="post"><p dir="auto">${esc(r.post)}</p><button class="btn" data-a="copy">Copy</button></div>`:''}
+    <div class="sb" title="Strength"><i style="width:${Math.round(clamp(r.score,0,1)*100)}%"></i></div>
+    <div class="mb"><button data-a="play">▶ Play</button><span class="nud">Start<button data-a="s-" aria-label="Start earlier">−</button><button data-a="s+" aria-label="Start later">+</button></span><span class="nud">End<button data-a="e-" aria-label="End earlier">−</button><button data-a="e+" aria-label="End later">+</button></span><button data-a="one">Render</button><button data-a="del">Remove</button></div></div></div>`).join('')
+    :`<p class="empty">${S.sm.length?'No reels found. Try a different reel length, or ask Claude again.':'Reels land here after the scan, each with its title, why it works, what is said, and a post caption to copy. Play, trim, retitle or remove any of them.'}</p>`;
+  $('rn').disabled=!on.length||S.rendering;$('all').disabled=!list.length;status('all',list.length&&on.length===list.length?'Select none':'Select all');
+  if(S.q)playMark();drawTl();if(S.segs){syncTrr();markTranscript()}
+}
+function playMark(){const el=S.q&&q(`.mc[data-id="${S.q.reel.id}"]`);if(el)el.classList.add('cur')}
+$('ml').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-a]');if(!b||S.rendering)return;const r=S.reels.find(x=>x.id==b.closest('.mc').dataset.id);if(!r)return;const a=b.dataset.a;
+  if(a==='title')return;
+  if(a==='play'){playReel(r);return}
+  if(a==='copy'){try{await navigator.clipboard.writeText(r.post);b.textContent='Copied ✓'}catch(err){b.textContent='Copy failed'}setTimeout(()=>{b.textContent='Copy'},1800);return}
+  if(a==='one'){renderReels([r]);return}
+  if(a==='on')r.on=b.checked;else if(a==='del')S.reels=S.reels.filter(x=>x!==r);
+  else{const d=a[1]==='+'?.5:-.5;if(a[0]==='s'){const c=r.clips[0];c.st=clamp(c.st+d,0,c.en-1);r.th=null;thumbs()}else{const c=r.clips[r.clips.length-1];c.en=clamp(c.en+d,c.st+1,S.dur)}}
+  renderList();
+});
+$('ml').addEventListener('input',e=>{if(e.target.dataset.a!=='title')return;const r=S.reels.find(x=>x.id==e.target.closest('.mc').dataset.id);if(r)r.title=e.target.value.slice(0,90)});
+$('all').onclick=()=>{const v=!S.reels.every(r=>r.on);S.reels.forEach(r=>{r.on=v});renderList()};
+$('add').onclick=()=>{if(!S.dur)return;const t=sv.currentTime,[mn]=range(),sm=S.sm[Math.floor(t/S.step)];
+  S.reels.push({id:++S.rid,clips:[{st:t,en:Math.min(S.dur,t+mn)}],title:'',why:'Added by you',post:'',score:sm?sm.sc:.5,on:true});renderList();thumbs()};
+document.addEventListener('change',e=>{const n=e.target.name||e.target.id;
+  if(n==='pvf'){setPreview();return}
+  if(n==='tmode'){renderTranscript();return}
+  if(n==='fl'){try{localStorage.setItem('rc-fl',$('fl').checked?'1':'0')}catch(err){}buildCaps();renderList();if(val('tmode')==='cut')renderTranscript();return}
+  if(n==='sr'||n==='srl'){try{localStorage.setItem('rc-sil',JSON.stringify({on:$('sr').checked,l:val('srl')}))}catch(err){}if($('sr').checked&&!S.env&&S.dur)status('srh','Scan the video first so its pauses can be found.');renderList();return}
+  if(['cst','cpos','csz','cwd','ctc','chc','cft'].includes(n)){saveCaps();if(n==='cft'||n==='cst')loadFont();if(n==='cwd')buildCaps();return}
+  if(n==='pk'){syncPicker();if(!S.sm.length||S.busy)return;
+    if(val('pk')==='signals'){score();pickReels();renderList();thumbs()}
+    else if(S.segs&&S.segs.length)askClaude();else status('as','Scan again to transcribe the speech for Claude.')}
+  else if(['rl','hm','wm','wa','wc'].includes(n)){if(!S.sm.length||S.busy||S.rendering)return;score();
+    if(S.by==='claude'){drawTl();$('cbox').hidden=false;status('cs','Settings changed. Ask Claude again to find reels with them.')}else{pickReels();renderList();thumbs()}}});
+
+/* render: each reel is its own file, in every chosen format at once */
+let AC=null,G=null,DEST=null;
+const mime=()=>['video/mp4;codecs=avc1.42E01F,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m));
+$('cx').onclick=()=>{S.cancel=true};
+$('rn').onclick=()=>renderReels(sorted().filter(r=>r.on));
+const safe=s=>String(s).replace(/[^\p{L}\p{N} _-]+/gu,' ').replace(/\s+/g,' ').trim().slice(0,50);
+async function renderReels(list){
+  if(S.rendering||!list.length)return;
+  const fm=FMT.filter(f=>fsel[f.k]);if(!fm.length){status('rs','Tick at least one export format.');return}
+  const mt=mime();if(!mt||!pc.captureStream){status('rs',"This browser can't record video. Try Chrome, Edge or Safari.");return}
+  try{if(!AC){AC=new AudioContext();const src=AC.createMediaElementSource(rv);G=AC.createGain();DEST=AC.createMediaStreamDestination();src.connect(G);G.connect(DEST)}AC.resume()}catch(e){}
+  rv.muted=false;rv.play().then(()=>rv.pause()).catch(()=>{});
+  S.rendering=true;S.cancel=false;S.q=null;S.tt++;sv.pause();$('pe').hidden=true;
+  $('rn').hidden=true;$('cx').hidden=false;setP('rp',0);renderList();
+  await loadFont();
+  const k2=val('rs')==='720'?2/3:1,ext=mt.includes('mp4')?'mp4':'webm',atr=DEST&&S.hasAudio?DEST.stream.getAudioTracks()[0]:null;
+  const C=fm.map(f=>{const c=document.createElement('canvas');c.width=Math.round(f.w*k2/2)*2;c.height=Math.round(f.h*k2/2)*2;
+    const vt=c.captureStream(30).getVideoTracks()[0],at=atr?atr.clone():null;return {f,c,x:c.getContext('2d'),vt,at,stream:new MediaStream(at?[vt,at]:[vt])}});
+  const pv=C.find(o=>o.f.k===val('pvf'))||C[0];
+  const base=safe(S.file.name.replace(/\.[^.]+$/,''))||'video',order=sorted();
+  const total=list.reduce((s,r)=>s+plen(playable(r)),0);let done=0,mutedNote=false,made=0;
+  try{
+    await ready(rv);
+    for(const [k,r] of list.entries()){
+      if(S.cancel)break;
+      const num=order.indexOf(r)+1;
+      status('rs',`Rendering reel ${num} (${k+1} of ${list.length})${C.length>1?` in ${C.length} formats`:''}, in real time. Keep this tab open and visible.`);
+      const R=C.map(o=>{const rec=new MediaRecorder(o.stream,{mimeType:mt,videoBitsPerSecond:Math.round(o.c.width*o.c.height*4.3),audioBitsPerSecond:160000});
+        const chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};return {o,rec,chunks,stopped:new Promise(res=>{rec.onstop=res})}});
+      const P=playable(r),L=plen(P);let rDone=0;
+      for(const [ci,c] of P.entries()){
+        if(S.cancel)break;
+        await seek(rv,c.st);frameAll(C,pv,r,P,ci,0,rDone/L);
+        for(const x of R){if(x.rec.state==='inactive')x.rec.start(500);else x.rec.resume()}
+        try{await rv.play()}catch(e){rv.muted=true;mutedNote=true;await rv.play()}
+        await new Promise(res=>{const tick=()=>{const lt=rv.currentTime-c.st;
+          if(S.cancel||rv.currentTime>=c.en||rv.ended){res();return}
+          frameAll(C,pv,r,P,ci,lt,(rDone+lt)/L);setP('rp',(done+rDone+lt)/total);requestAnimationFrame(tick)};requestAnimationFrame(tick)});
+        rv.pause();for(const x of R)if(x.rec.state==='recording')x.rec.pause();rDone+=c.en-c.st;
+      }
+      done+=L;
+      for(const x of R)if(x.rec.state!=='inactive')x.rec.stop();
+      await Promise.all(R.map(x=>x.stopped));
+      if(!S.cancel){for(const x of R){if(!x.chunks.length)continue;const blob=new Blob(x.chunks,{type:mt.split(';')[0]}),key=r.id+'-'+x.o.f.k;
+          if(S.outs[key])URL.revokeObjectURL(S.outs[key].url);
+          S.outs[key]={blob,url:URL.createObjectURL(blob),name:`${base} reel ${num}${r.title?' - '+safe(r.title):''} ${x.o.f.tag}.${ext}`,num,fo:FMT.indexOf(x.o.f),tag:x.o.f.n};made++}
+        showOuts()}
+    }
+  }catch(e){status('rs','Rendering stopped: '+(e.message||e))}
+  finally{for(const o of C){o.vt.stop();if(o.at)o.at.stop()}}
+  S.rendering=false;setPreview();$('rn').hidden=false;$('cx').hidden=true;renderList();
+  if(S.cancel){status('rs',`Rendering stopped after ${made} file${made===1?'':'s'}.`);return}
+  setP('rp',1);
+  status('rs',`Done: ${made} video file${made===1?'':'s'} as .${ext}.`+(mutedNote?' The browser blocked sound while rendering, so they are silent; click Render again to retry with audio.':''));
+}
+// fades at the reel's start and end, a short dip where separate parts are joined, and none at silence cuts
+function frameAll(C,pv,r,P,ci,lt,p){
+  const c=P[ci],t=rv.currentTime,mode=val('fm');
+  let f=1;if($('fd').checked){const F=.25,first=ci===0,last=ci===P.length-1,dipIn=!first&&c.ps,dipOut=!last&&c.pe;
+    f=clamp(Math.min(first?lt/F:1,last?(c.en-c.st-lt)/F:1,dipIn?Math.min(1,.4+lt/.15):1,dipOut?Math.min(1,.4+(c.en-c.st-lt)/.15):1),0,1)}
+  for(const o of C){const W=o.c.width,H=o.c.height;drawCrop(o.x,rv,t,W,H,mode);drawCap(o.x,W,H,t);drawOver(o.x,W,H,p,r.title);
+    if(f<1){o.x.fillStyle=`rgba(0,0,0,${1-f})`;o.x.fillRect(0,0,W,H)}}
+  const s2=Math.min(pc.width/pv.c.width,pc.height/pv.c.height),dw=pv.c.width*s2,dh=pv.c.height*s2;
+  px.fillStyle='#000';px.fillRect(0,0,pc.width,pc.height);px.drawImage(pv.c,(pc.width-dw)/2,(pc.height-dh)/2,dw,dh);
+  if(G&&AC)G.gain.setTargetAtTime(f,AC.currentTime,.015);
+}
+function showOuts(){
+  const outs=Object.entries(S.outs).sort((a,b)=>a[1].num-b[1].num||a[1].fo-b[1].fo);
+  $('sall').hidden=outs.length<2;
+  $('res').innerHTML=outs.map(([id,o])=>`<div class="ro"><video src="${o.url}" controls playsinline preload="metadata" style="aspect-ratio:${FMT[o.fo].w}/${FMT[o.fo].h}"></video><div><b>${esc(o.name)}</b><span>${esc(o.tag)} · ${(o.blob.size/1048576).toFixed(1)} MB</span><button class="btn pri" data-o="${id}">Download</button></div></div>`).join('');
+}
+async function saveOne(o,b){
+  if(!dl){status('rs','Saving works when this artifact is open on claude.ai or in the Claude app. Open it there to save.');return false}
+  try{await dl.save({filename:o.name,data:o.blob});if(b)b.textContent='Saved ✓';return true}
+  catch(err){const c=err&&err.code;status('rs',c==='declined'?'Save cancelled.':c==='rate_limited'?'Another save is waiting. Try again in a moment.':c==='host_unavailable'?"This app can't save files. Open the artifact in a browser or on a computer.":'Could not save: '+((err&&err.message)||c));return false}
+}
+$('res').addEventListener('click',e=>{const b=e.target.closest('button[data-o]');if(b&&S.outs[b.dataset.o])saveOne(S.outs[b.dataset.o],b)});
+$('sall').onclick=async()=>{for(const [id,o] of Object.entries(S.outs).sort((a,b)=>a[1].num-b[1].num||a[1].fo-b[1].fo)){const b=q(`button[data-o="${id}"]`);if(b&&b.textContent.startsWith('Saved'))continue;if(!await saveOne(o,b))break}};
+const CK=['cst','cpos','csz','cwd'],CDEF={cst:'pop',cpos:'bottom',csz:'m',cwd:'4',ctc:'#ffffff',chc:'#ffd60a',cft:'Archivo'};
+function setCaps(v){for(const k of CK){const el=q(`input[name=${k}][value="${v[k]}"]`);if(el)el.checked=true}for(const k of ['ctc','chc'])if(/^#[0-9a-f]{6}$/i.test(v[k]||''))$(k).value=v[k];if(FW[v.cft])$('cft').value=v.cft}
+function saveCaps(){const v={};for(const k of CK)v[k]=val(k);v.ctc=$('ctc').value;v.chc=$('chc').value;v.cft=$('cft').value;try{localStorage.setItem('rc-caps',JSON.stringify(v))}catch(e){}}
+try{$('fl').checked=localStorage.getItem('rc-fl')==='1'}catch(e){}
+try{const v=JSON.parse(localStorage.getItem('rc-sil')||'null');if(v){$('sr').checked=!!v.on;const el=q(`input[name=srl][value="${String(v.l).replace(/[^0-9.]/g,'')}"]`);if(el)el.checked=true}}catch(e){}
+try{const v=JSON.parse(localStorage.getItem('rc-caps')||'null');if(v&&typeof v==='object')setCaps(v)}catch(e){}
+loadFont();
+$('crs').onclick=()=>{setCaps(CDEF);saveCaps();loadFont();buildCaps()};
+renderList();
+}
+</script>
+</body></html>
