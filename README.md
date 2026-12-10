@@ -6,6 +6,8 @@ Drop in a talk, podcast, interview, course or vlog. Reel cutter transcribes the 
 
 **Your video never leaves your computer.** Only the transcript text is sent to Claude, using your own Anthropic API key.
 
+<p align="center"><img src="docs/demo.gif" width="288" alt="A reel playing in the phone preview: hook title at the top, word-by-word captions with the spoken word highlighted"></p>
+
 ![Reel cutter: the source video and timeline on the left, the 9:16 phone preview on the right](docs/screenshot.jpg)
 
 ## Features
@@ -19,6 +21,22 @@ Drop in a talk, podcast, interview, course or vlog. Reel cutter transcribes the 
 - **Silence remover** (jump cuts) and **filler-word remover** (euh, um, uh, hmm, אה…).
 - **Editable transcript**: correct any word and the captions update; switch to "Cut words" to click any word, false start or stumble out of the video; set a reel's start or end from any line.
 - **Full control of each reel**: play, trim, retitle, remove, or add your own.
+
+## Screenshots
+
+**Four caption looks**, with right-to-left Hebrew and Arabic:
+
+![Pop, Box, Minimal and Highlight captions, and a Hebrew caption reading right to left](docs/caption-styles.jpg)
+
+**Every format in one pass:**
+
+![The same reel in 9:16, 4:5, 1:1 and 16:9](docs/formats.jpg)
+
+**Cut words from the transcript:** click a word, a false start or a stumble, and it disappears from the video and the captions:
+
+![The transcript in Cut words mode, with two words struck through inside the selected reel](docs/cut-words.jpg)
+
+<sub>Demo footage: a lavender field, with the soundtrack from John F. Kennedy's 1961 inaugural address (public domain).</sub>
 
 ## Use it
 
